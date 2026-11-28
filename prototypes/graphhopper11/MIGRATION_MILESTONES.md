@@ -657,3 +657,14 @@ The legacy assessor cannot override native negative preview permissions. This
 closes the real-handler connection gap within registered fixtures, subject to
 its recorded test results; it does not close general coverage or enable navigation.
 Milestone 3 remains PARTIAL and Milestones 4–7 remain open. Production is unchanged.
+
+## 28 November: merge checkpoint and first crossing-association slice
+
+PR #540 merged into main at `9c845ec7` after its eight checks passed. No deployment
+or production activation accompanied the merge. The next existing Milestone 4
+item now has [bounded crossing source/inventory association](CROSSING_ASSOCIATION.md):
+shared source-node topology, observed exact imported-edge geometry, separate
+parallel/bridge/footpath controls, bound fresh inventory and stale graph/source
+refusal. It grants no routing authority; mandatory crossing avoidance still refuses.
+Registered exclusion/traversal integration and general coverage remain open.
+Milestone 3 is PARTIAL; Milestones 4–7 are not closed by this supporting evidence.
