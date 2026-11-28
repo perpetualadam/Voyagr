@@ -690,3 +690,15 @@ relations and standalone bearings remain unverified, and every camera category
 still refuses mandatory avoidance before engine work. No routing/alert capability
 is activated. Registered exclusions, junction/turn semantics and general coverage
 remain open; Milestone 3 is PARTIAL and production migration stays NO_GO.
+
+## 28 November: registered directional camera exclusions
+
+[Registered camera preview](REGISTERED_CAMERA_PREVIEW.md) connects explicit
+speed/red-light relation evidence to request-local directed exclusions and
+independent validation of every returned alternative and complete leg. Opposite
+directions remain independent; crossing exclusions compose without erasing camera
+rules. Ordinary signals stay separate. Partial journeys may take compliant detours;
+bounded refusal does not establish global impossibility. This advances the existing
+Milestone 4 enforcement item, without adding a new milestone. Milestone 3 remains
+PARTIAL; general coverage, legal correctness and later performance/phone/rollback
+gates remain open. PR #541 stays unmerged and production migration stays NO_GO.

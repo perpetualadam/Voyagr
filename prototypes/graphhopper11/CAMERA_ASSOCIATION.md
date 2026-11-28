@@ -1,8 +1,8 @@
 # Milestone 4: bounded directional enforcement-relation association
 
-This is the next association gap after the registered crossing preview. It adds
-operator-side observations only: no endpoint, compiler activation, routing change,
-map warning or production setting. PR #541 remains unmerged pending approval.
+This describes the standalone association helper after the registered crossing
+preview. The helper grants no routing authority. Its subsequent explicitly
+registered consumer is documented in [Registered camera preview](REGISTERED_CAMERA_PREVIEW.md). PR #541 remains unmerged pending approval.
 
 ## Source semantics checked
 
@@ -59,7 +59,8 @@ certify car access, turn legality, live enforcement, source completeness or fres
 
 The report always disables routing, navigation and automatic selection; mandatory
 avoidance, route traversal, coverage and freshness remain UNVERIFIED, and production
-migration is NO_GO. No camera category is enabled in the compiler. Existing general
+migration is NO_GO. The helper alone enables no camera category; the separate registered preview
+requires current proof and independent traversal validation. Existing general
 warning, camera alert, voice, notification, GPS, simulation and debounce paths are
 untouched. Ordinary signals are not globally classified as cameras by this helper;
 this is not a claim to repair every legacy frontend warning path.
@@ -82,8 +83,8 @@ browser feature or endpoint is introduced.
 Existing limits remain: 8 MiB XML, 4,096 source nodes/references, 64 ways/relations,
 4,096 relation members, 64 reported observations and 512 native edges/4,096 points.
 PBF/country data, real camera direction, junction/turn enforcement, general source
-coverage and freshness remain unverified. Next is a separately reviewed registered
-camera-exclusion/traversal path; these observations alone cannot enable it.
+coverage and freshness remain unverified. The [registered camera-exclusion/traversal path](REGISTERED_CAMERA_PREVIEW.md)
+consumes this evidence separately; these observations alone cannot enable it.
 Milestone 3 stays PARTIAL; Milestone 4 and later performance/phone/rollback gates
 remain open. No production/VPS access, deployment or private location-history
 access is involved.

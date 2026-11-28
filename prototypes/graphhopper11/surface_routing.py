@@ -192,10 +192,11 @@ def prepare_observed_import(jar,parent,source_bytes,registry):
     if digest(jar)!=JAR_SHA256:raise surface.SurfaceRefused('surface_import_artifact')
     if not isinstance(source_bytes,bytes) or len(source_bytes)>surface.MAX_SOURCE_BYTES:
         raise surface.SurfaceRefused('surface_source_limits')
-    if not isinstance(registry,dict) or not set(registry)<={'cases','associations','crossing_inventory_case'}:
+    if not isinstance(registry,dict) or not set(registry)<={'cases','associations','crossing_inventory_case','camera_inventory_case'}:
         raise surface.SurfaceRefused('surface_registry_contract')
-    if 'crossing_inventory_case' in registry and (not isinstance(registry['crossing_inventory_case'],str) or not 1<=len(registry['crossing_inventory_case'])<=80):
-        raise surface.SurfaceRefused('surface_registry_contract')
+    for key in ('crossing_inventory_case','camera_inventory_case'):
+        if key in registry and (not isinstance(registry[key],str) or not 1<=len(registry[key])<=80):
+            raise surface.SurfaceRefused('surface_registry_contract')
     root=Path(tempfile.mkdtemp(prefix='gh11-surface-import-',dir=parent))
     source=root/'source.osm';source.write_bytes(source_bytes)
     snapshot=surface.load_source(source,digest(source));source_geometry(snapshot)

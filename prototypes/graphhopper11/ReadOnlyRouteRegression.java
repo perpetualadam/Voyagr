@@ -776,6 +776,24 @@ public class ReadOnlyRouteRegression {
                 blocked.addAll(crossingKeys);
                 result.put("blocked_edge_keys",new ArrayList<>(new TreeSet<>(blocked)));
             }
+            boolean noSpeedCameras=test.path("no_speed_cameras").asBoolean(false);
+            boolean noRedLightCameras=test.path("no_red_light_cameras").asBoolean(false);
+            for(String flag:List.of("no_speed_cameras","no_red_light_cameras"))
+                require(!test.has(flag) || test.get(flag).isBoolean(),"invalid camera flag");
+            result.put("no_speed_cameras",noSpeedCameras);
+            result.put("no_red_light_cameras",noRedLightCameras);
+            if(noSpeedCameras || noRedLightCameras) {
+                var keys=test.path("_source_camera_keys");
+                require(noUnpaved && keys.isArray() && !keys.isEmpty() && keys.size()<=1024,"camera source keys required");
+                Set<Integer> cameraKeys=new TreeSet<>();
+                for(var key:keys) {
+                    require(key.isIntegralNumber() && key.canConvertToInt() && key.intValue()>=0
+                        && key.intValue()<2*hopper.getBaseGraph().getEdges(),"invalid camera key");
+                    require(cameraKeys.add(key.intValue()),"duplicate camera key");
+                }
+                blocked.addAll(cameraKeys);
+                result.put("blocked_edge_keys",new ArrayList<>(new TreeSet<>(blocked)));
+            }
             result.put("no_ferries",noFerries);
             result.put("no_tolls",noTolls);
             result.put("no_motorways",noMotorways);
