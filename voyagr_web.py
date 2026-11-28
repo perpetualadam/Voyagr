@@ -1035,6 +1035,11 @@ def calculate_route():
     Supports: Valhalla (PRIMARY), OSRM (FALLBACK)
     Mobile-optimized with proper error handling and fallbacks.
     """
+    from voyagr.services.routing.gh11_preview import maybe_registered_preview
+    preview = maybe_registered_preview()
+    if preview is not None:
+        return preview
+
     import time
     import sys
     route_start_time = time.monotonic()

@@ -28,6 +28,12 @@ def register_avoidance_integrity(app):
             requirements = normalize_requirements(data)
         except ValueError as error:
             return jsonify(success=False,error=str(error)),400
+        # Preserve the complete selected request before legacy coarse-cache
+        # adaptation. The registered preview compiler validates it independently.
+        from voyagr.services.routing.gh11_preview import FLAG, EXTENSION
+        if app.config.get(FLAG) is True and callable(app.extensions.get(EXTENSION)):
+            import copy
+            g.gh11_preview_body = copy.deepcopy(data)
         g.route_origin_request = {k:data.get(k) for k in ('start','end','round_trip','origin_accuracy_m')}
         g.route_avoidance_requirements = requirements
         # Explicit canonical constraints must also reach the existing provider adapters.
@@ -47,6 +53,11 @@ def register_avoidance_integrity(app):
         budget=getattr(g,'routing_budget',None)
         if budget and budget.remaining()<=0:
             return route_transport.deadline_response()
+        if getattr(g, 'gh11_registered_preview', False) is True:
+            # The registered bridge already validated every native trace and
+            # bound the preview. Never replace its negative permissions with
+            # the legacy proximity assessment or consult live hazard sources.
+            return response
         requirements = getattr(g,'route_avoidance_requirements',None)
         if requirements is None or response.status_code>=400 or not response.is_json: return response
         payload = response.get_json(silent=True)
