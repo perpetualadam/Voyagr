@@ -111,6 +111,11 @@ public class ReadOnlyRouteRegression {
 
     static List<Integer> validate(GraphHopper hopper,ResponsePath path,boolean noMotorways,boolean noTolls,Set<Integer> blocked,
                                   com.graphhopper.routing.weighting.Weighting weighting) {
+        return validate(hopper,path,noMotorways,noTolls,false,blocked,weighting);
+    }
+
+    static List<Integer> validate(GraphHopper hopper,ResponsePath path,boolean noMotorways,boolean noTolls,boolean noFerries,
+                                  Set<Integer> blocked,com.graphhopper.routing.weighting.Weighting weighting) {
         var points=path.getPoints();
         require(path.getDistance()>0 && points.size()>=2,"invalid geometry");
         for(int i=0;i<points.size();i++)
@@ -136,6 +141,10 @@ public class ReadOnlyRouteRegression {
             if(noTolls) {
                 var toll=hopper.getEncodingManager().getEnumEncodedValue("toll",Toll.class);
                 require(edge.get(toll)==Toll.NO,"mandatory mapped toll exclusion violated");
+            }
+            if(noFerries) {
+                var environment=hopper.getEncodingManager().getEnumEncodedValue("road_environment",RoadEnvironment.class);
+                require(edge.get(environment)!=RoadEnvironment.FERRY,"mandatory mapped ferry exclusion violated");
             }
             // A via point can split one original directed edge into successive intervals.
             if(keys.isEmpty() || keys.get(keys.size()-1)!=key) {
@@ -584,7 +593,7 @@ public class ReadOnlyRouteRegression {
     // Registered preview only: search complete journeys, never splice independent legs.
     // Budget exhaustion can return fewer validated routes; it proves no route count.
     static GHResponse wholeJourneyAlternatives(GraphHopper hopper,GHRequest request,
-            Set<Integer> mandatory,boolean noMotorways,boolean noTolls,Map<String,Object> result) {
+            Set<Integer> mandatory,boolean noMotorways,boolean noTolls,boolean noFerries,Map<String,Object> result) {
         ArrayDeque<Set<Integer>> pending=new ArrayDeque<>();pending.add(Set.copyOf(mandatory));
         Set<Set<Integer>> queued=new HashSet<>();queued.add(Set.copyOf(mandatory));
         Set<List<Integer>> seen=new HashSet<>();GHResponse combined=new GHResponse();
@@ -604,7 +613,7 @@ public class ReadOnlyRouteRegression {
                 }
                 require(response.getAll().size()==1,"whole-journey search must calculate one complete path");
                 ResponsePath path=response.getBest();
-                List<Integer> keys=validate(hopper,path,noMotorways,noTolls,exclusions,
+                List<Integer> keys=validate(hopper,path,noMotorways,noTolls,noFerries,exclusions,
                     hopper.createWeighting(hopper.getProfile("car"),request.getHints()));
                 if(!seen.add(keys))continue;
                 combined.add(path);
@@ -701,6 +710,9 @@ public class ReadOnlyRouteRegression {
             boolean noMotorways=test.path("no_motorways").asBoolean(false);
             boolean noTolls=test.path("no_tolls").asBoolean(false);
             require(!test.has("no_tolls") || test.get("no_tolls").isBoolean(),"invalid toll flag");
+            boolean noFerries=test.path("no_ferries").asBoolean(false);
+            require(!test.has("no_ferries") || test.get("no_ferries").isBoolean(),"invalid ferry flag");
+            result.put("no_ferries",noFerries);
             result.put("no_tolls",noTolls);
             result.put("no_motorways",noMotorways);
             result.put("alternatives",alternatives);
@@ -718,7 +730,11 @@ public class ReadOnlyRouteRegression {
                 hopper.getEncodingManager().getEnumEncodedValue("toll",Toll.class);
                 exclusionsModel.addToPriority(If("toll != NO",MULTIPLY,"0"));
             }
-            if(noMotorways || noTolls)request.setCustomModel(exclusionsModel);
+            if(noFerries) {
+                hopper.getEncodingManager().getEnumEncodedValue("road_environment",RoadEnvironment.class);
+                exclusionsModel.addToPriority(If("road_environment == FERRY",MULTIPLY,"0"));
+            }
+            if(noMotorways || noTolls || noFerries)request.setCustomModel(exclusionsModel);
             if(visits.size()>2) request.putHint("pass_through",true);
             result.put("pass_through",visits.size()>2);
             if(anchorStart>=0 && !blocked.isEmpty()) {
@@ -726,7 +742,7 @@ public class ReadOnlyRouteRegression {
                 var baseline=hopper.route(request);
                 result.put("baseline_query_ms",(System.nanoTime()-baselineStart)/1e6);
                 require(!baseline.hasErrors() && !baseline.getAll().isEmpty(),"anchor baseline unavailable");
-                var keys=validate(hopper,baseline.getBest(),noMotorways,noTolls,Set.of(),
+                var keys=validate(hopper,baseline.getBest(),noMotorways,noTolls,noFerries,Set.of(),
                     hopper.createWeighting(hopper.getProfile("car"),request.getHints()));
                 if(test.path("diagnose_anchors").asBoolean(false)) result.put("baseline_anchor_diagnostics",
                     anchorDiagnostic(hopper,request,baseline.getBest(),keys,anchorStart,anchorEnd,Set.of()));
@@ -735,7 +751,7 @@ public class ReadOnlyRouteRegression {
             }
             request.putHint(BLOCKS,Set.copyOf(blocked));
             if(test.path("diagnose_exact_nodes").asBoolean(false)) {
-                require(anchorStart>=0 && !noMotorways && !noTolls && !alternatives,"exact-node diagnostic requires plain anchored case");
+                require(anchorStart>=0 && !noMotorways && !noTolls && !noFerries && !alternatives,"exact-node diagnostic requires plain anchored case");
                 result.put("exact_node_diagnostic",exactNodeDiagnostic(hopper,request,anchorStart,anchorEnd,nodeBudget,blocked));
             }
             long start=System.nanoTime();
@@ -745,7 +761,7 @@ public class ReadOnlyRouteRegression {
                     require(anchorStart>=0 && !alternatives && visits.size()==2,"pinning requires two association-derived anchors");
                     result.put("endpoint_mode","request_scoped_exact_tower_nodes");
                     response=((ExclusionHopper)hopper).routeAnchored(request,anchorStart,anchorEnd);
-                } else if(wholeAlternatives) response=wholeJourneyAlternatives(hopper,request,blocked,noMotorways,noTolls,result);
+                } else if(wholeAlternatives) response=wholeJourneyAlternatives(hopper,request,blocked,noMotorways,noTolls,noFerries,result);
                 else response=hopper.route(request);
             }
             finally { result.put("query_ms",(System.nanoTime()-start)/1e6); }
@@ -757,7 +773,7 @@ public class ReadOnlyRouteRegression {
             require(!response.getAll().isEmpty() && response.getAll().size()<=(alternatives?3:1),"invalid candidate count");
             List<Map<String,Object>> candidates=new ArrayList<>(); Set<List<Integer>> seen=new HashSet<>();
             for(ResponsePath path:response.getAll()) {
-                List<Integer> keys=validate(hopper,path,noMotorways,noTolls,blocked,
+                List<Integer> keys=validate(hopper,path,noMotorways,noTolls,noFerries,blocked,
                     hopper.createWeighting(hopper.getProfile("car"),request.getHints()));
                 if(anchorStart>=0) {
                     if(test.path("diagnose_anchors").asBoolean(false)) result.put("anchor_diagnostics",
@@ -795,6 +811,13 @@ public class ReadOnlyRouteRegression {
                     for(int key:keys) observations.add(Map.of("edge_key",key,"toll",
                         hopper.getBaseGraph().getEdgeIteratorStateForKey(key).get(toll).name()));
                     candidate.put("toll_observations",observations);
+                }
+                if(noFerries) {
+                    var environment=hopper.getEncodingManager().getEnumEncodedValue("road_environment",RoadEnvironment.class);
+                    List<Map<String,Object>> observations=new ArrayList<>();
+                    for(int key:keys) observations.add(Map.of("edge_key",key,"road_environment",
+                        hopper.getBaseGraph().getEdgeIteratorStateForKey(key).get(environment).name()));
+                    candidate.put("ferry_observations",observations);
                 }
                 if(test.path("include_path_data").asBoolean(false)) {
                     List<List<Double>> coordinates=new ArrayList<>();

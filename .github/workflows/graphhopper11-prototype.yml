@@ -57,8 +57,9 @@ jobs:
   synthetic:
     # Playwright 1.56.1 supports Ubuntu 24.04; latest may advance beyond it.
     runs-on: ubuntu-24.04
-    # Includes the real UK web dependencies and a separate full-page browser boot.
-    timeout-minutes: 15
+    # Previous exact-head native + full-page browser acceptance took 14m15s.
+    # Allow setup/expanded fixture coverage margin; individual transport/browser limits stay unchanged.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

@@ -2824,3 +2824,219 @@ public class TollValidatorAcceptance {
         text=True,capture_output=True,timeout=90)
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'PASS_INDEPENDENT_TOLL_VALIDATOR ALL_HGV=2 navigation=DISABLED' in result.stdout
+
+
+@pytest.fixture(scope='module')
+def ferry_manifest(tmp_path_factory):
+    """Synthetic ferry/shuttle ways and a mapped road bypass; no real data."""
+    root = tmp_path_factory.mktemp('gh11-mapped-ferries')
+    source = root / 'fixture.osm'
+    source.write_text('''<osm version="0.6">
+      <node id="1" lat="0" lon="0"/><node id="2" lat="0" lon="0.01"/>
+      <node id="3" lat="0" lon="0.02"/><node id="4" lat="0.004" lon="0.01"/>
+      <node id="5" lat="0.0041" lon="0.01"/>
+      <way id="10"><nd ref="1"/><nd ref="2"/><tag k="highway" v="primary"/><tag k="route" v="ferry"/><tag k="motorcar" v="yes"/><tag k="duration" v="00:00:10"/></way>
+      <way id="11"><nd ref="2"/><nd ref="3"/><tag k="highway" v="primary"/><tag k="route" v="shuttle_train"/><tag k="motorcar" v="yes"/><tag k="duration" v="00:00:10"/></way>
+      <way id="12"><nd ref="1"/><nd ref="4"/><nd ref="3"/><tag k="highway" v="residential"/><tag k="toll" v="no"/></way>
+      <way id="13"><nd ref="4"/><nd ref="5"/><tag k="highway" v="residential"/><tag k="toll" v="no"/></way>
+    </osm>''')
+    graph = root / 'graph'
+    config = root / 'config.yml'
+    config.write_text(f'''graphhopper:
+  datareader.file: {source}
+  graph.location: {graph}
+  graph.dataaccess.default_type: MMAP
+  prepare.min_network_size: 0
+  import.osm.ignored_highways: footway,construction,cycleway,path,steps
+  graph.encoded_values: car_access,car_average_speed,road_access,max_speed,road_class,osm_way_id,toll,road_environment
+  profiles:
+    - name: car
+      custom_model_files: [car.json]
+      turn_costs:
+        vehicle_types: [motorcar, motor_vehicle]
+        u_turn_costs: 60
+  profiles_ch: []
+  profiles_lm: []
+''')
+    jar = Path(os.environ['GH11_PROTOTYPE_JAR']).resolve()
+    subprocess.run(['java', '-Xmx512m', '-jar', str(jar), 'import', str(config)],
+                   cwd=root, check=True, capture_output=True, timeout=90)
+    plain = {'id': 'ferry_baseline', 'points': [[0,0],[0,.02]], 'max_snap_distance_m': 1}
+    registry = root / 'registry.json'
+    registry.write_text(json.dumps({'cases': [plain,
+        dict(plain, id='ferry_excluded', no_ferries=True),
+        dict(plain, id='ferry_alternatives', no_ferries=True, alternatives=True),
+        dict(plain, id='ferry_via', no_ferries=True, points=[[0,0],[.004,.01],[0,.02]],
+             alternatives=True, whole_journey_alternatives=True, stop_preview_mode='continuous_no_turn_reset'),
+        dict(plain, id='ferry_no_route', no_ferries=True, points=[[0,0],[0,.01]]),
+        dict(plain, id='shuttle_no_route', no_ferries=True, points=[[0,.01],[0,.02]]),
+        dict(plain, id='ferry_combined', no_ferries=True, no_tolls=True, no_motorways=True),
+        dict(plain, id='ferry_partial', no_ferries=True, points=[[.0008,.002],[.0008,.018]]),
+    ]}))
+    return build_manifest(jar=jar, graph=graph, config=config, registry=registry, source=source)
+
+
+
+@pytest.mark.parametrize('case', ['ferry_excluded','ferry_alternatives','ferry_via','ferry_partial','ferry_combined'])
+def test_mapped_ferry_exclusion_preserves_all_candidates_visits_and_combined_rules(ferry_manifest, case):
+    bridge = LocalJavaBridge(ferry_manifest)
+    selected = policy_request('ferries')
+    if case == 'ferry_combined':
+        selected['requirements'] += [policy_request(name)['requirements'][0] for name in ('tolls','motorways')]
+    result = bridge.route(case, selected)
+    assert result['selected_settings']['no_ferries'] is True
+    for candidate in result['candidates']:
+        assert candidate['ferry_observations'] == [
+            {'edge_key':key,'road_environment':'ROAD'} for key in candidate['directed_edge_keys']]
+        assert candidate['ferry_data_coverage'] == 'UNVERIFIED'
+        assert not candidate['navigation_allowed']
+        if case == 'ferry_via':
+            assert len(candidate['waypoint_indices']) == 3
+    assert all(row['state'] == 'COMPILED' for row in result['policy_report']['rules'])
+    assert result['navigation_allowed'] is False
+
+
+def test_mapped_ferry_baseline_and_both_transport_types_fail_closed(ferry_manifest):
+    bridge = LocalJavaBridge(ferry_manifest)
+    baseline = bridge.route('ferry_baseline')
+    assert baseline['candidates'][0]['distance_km'] < bridge.route('ferry_excluded')['candidates'][0]['distance_km']
+    for case in ('ferry_no_route','shuttle_no_route'):
+        with pytest.raises(Refused, match='engine_refused'):
+            bridge.route(case, policy_request('ferries'))
+    assert not bridge.policy('ferry_baseline', policy_request('ferries'))['route_preview_allowed']
+
+
+@pytest.mark.parametrize('fault', ['flag','missing','ferry','unknown'])
+def test_mapped_ferry_cache_evidence_is_revalidated(ferry_manifest, monkeypatch, fault):
+    bridge = LocalJavaBridge(ferry_manifest)
+    selected = policy_request('ferries')
+    bridge.route('ferry_excluded',selected)
+    entry = bridge.cache[bridge.binding('ferry_excluded',selected)][1]['cases'][0]
+    if fault == 'flag':
+        entry.pop('no_ferries')
+    elif fault == 'missing':
+        entry['candidates'][-1].pop('ferry_observations')
+    else:
+        entry['candidates'][-1]['ferry_observations'][-1]['road_environment'] = 'FERRY' if fault == 'ferry' else 'invented'
+    def forbidden(*_):
+        pytest.fail('Corrupted cache must refuse without fallback/recalculation')
+    monkeypatch.setattr(bridge,'_execute',forbidden)
+    with pytest.raises(Refused,match='cached_evidence_refused'):
+        bridge.route('ferry_excluded',selected)
+    assert not bridge.cache
+
+
+def test_mapped_ferry_complete_app_settings_and_saved_reference_survive(ferry_manifest):
+    from prototypes.graphhopper11.app_request_bridge import RegisteredAppRequestBridge
+    bridge = LocalJavaBridge(ferry_manifest)
+    adapter = RegisteredAppRequestBridge(bridge)
+    supplied = full_app_body()
+    supplied.update(avoid_ferries=True,avoidance_mode='mandatory')
+    identities = {k:ferry_manifest[k] for k in ('graph_version','source_version','policy_version')}
+    result = adapter.calculate('ferry_excluded',supplied,identities)
+    assert result['app_request_context']['app_request'] == supplied
+    assert adapter.restore(result['plan_reference'])['candidates'] == result['candidates']
+    changed = copy.deepcopy(result['plan_reference']);changed['app_request']['avoid_ferries'] = False
+    with pytest.raises(Refused,match='app_reference_changed'):
+        adapter.restore(changed)
+    assert not result['navigation_allowed']
+
+
+def test_mapped_ferry_checks_default_imported_environment_without_explicit_config(manifest):
+    # GH11.1 GraphHopper.java adds RoadEnvironment.KEY for instructions/snap prevention.
+    # Omitting it from this config does not produce an attribute-free graph.
+    config = Path(manifest['paths']['config']).read_text()
+    assert 'road_environment' not in config
+    bridge = LocalJavaBridge(manifest)
+    bridge.cases['motorway_rule']['no_ferries'] = True
+    result = bridge.route('motorway_rule',policy_request('ferries'))
+    assert result['selected_settings']['no_ferries'] is True
+    assert all(item['road_environment'] == 'ROAD' for row in result['candidates']
+               for item in row['ferry_observations'])
+    assert not result['navigation_allowed']
+
+
+def test_mapped_ferry_native_validator_refuses_unsafe_actual_edges_without_model(ferry_manifest, tmp_path):
+    """Independently exercise the native checker, bypassing the request's custom model."""
+    harness = tmp_path / 'FerryValidatorAcceptance.java'
+    harness.write_text(r'''import com.graphhopper.*;
+import com.graphhopper.jackson.Jackson;
+import com.graphhopper.routing.weighting.Weighting;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import java.io.File;
+import java.net.URLClassLoader;
+import java.lang.reflect.*;
+import java.util.*;
+public class FerryValidatorAcceptance {
+ public static void main(String[] args) throws Exception {
+  var compiler=javax.tools.ToolProvider.getSystemJavaCompiler();
+  if(compiler==null || compiler.run(null,null,null,"-classpath",args[0],"-d",args[4],args[3])!=0)
+   throw new IllegalStateException("checker compilation failed");
+  try(var loader=new URLClassLoader(new java.net.URL[]{new File(args[4]).toURI().toURL()},FerryValidatorAcceptance.class.getClassLoader())) {
+   var checker=Class.forName("ReadOnlyRouteRegression",true,loader);
+   var validate=checker.getDeclaredMethod("validate",GraphHopper.class,ResponsePath.class,boolean.class,boolean.class,boolean.class,Set.class,Weighting.class);
+   validate.setAccessible(true);
+   var tree=new ObjectMapper(new YAMLFactory()).readTree(new File(args[1]));
+   var config=Jackson.newObjectMapper().treeToValue(tree.get("graphhopper"),GraphHopperConfig.class);
+   config.putObject("graph.location",args[2]).putObject("datareader.file","");
+   var hopper=new GraphHopper();
+   try {
+    hopper.init(config).setAllowWrites(false);
+    if(!hopper.load())throw new IllegalStateException("fixture required");
+    int refused=0;
+    for(double start:new double[]{0,.01}) {
+     var request=new GHRequest(0,start,0,start+.01).setProfile("car").setPathDetails(List.of("edge_key"))
+      .putHint("ch.disable",true).putHint("lm.disable",true).putHint("way_point_max_distance",0);
+     var response=hopper.route(request);
+     if(response.hasErrors())throw new IllegalStateException("baseline failed");
+     var path=response.getBest();var weighting=hopper.createWeighting(hopper.getProfile("car"),request.getHints());
+     validate.invoke(null,hopper,path,false,false,false,Set.of(),weighting);
+     try {validate.invoke(null,hopper,path,false,false,true,Set.of(),weighting);}
+     catch(InvocationTargetException error) {
+      if(!"mandatory mapped ferry exclusion violated".equals(error.getCause().getMessage()))throw error;
+      refused++;continue;
+     }
+     throw new IllegalStateException("unsafe native path accepted");
+    }
+    if(refused!=2)throw new IllegalStateException("ferry/shuttle proof incomplete");
+    System.out.println("PASS_INDEPENDENT_FERRY_VALIDATOR FERRY_SHUTTLE=2 navigation=DISABLED");
+   }finally{hopper.close();}
+  }
+ }
+}''')
+    result = subprocess.run(['java','-Xmx512m','--class-path',ferry_manifest['paths']['jar'],str(harness),
+        ferry_manifest['paths']['jar'],ferry_manifest['paths']['config'],ferry_manifest['paths']['graph'],
+        str(Path(__file__).resolve().parents[1]/'prototypes/graphhopper11/ReadOnlyRouteRegression.java'),str(tmp_path)],
+        text=True,capture_output=True,timeout=90)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'PASS_INDEPENDENT_FERRY_VALIDATOR FERRY_SHUTTLE=2 navigation=DISABLED' in result.stdout
+
+
+
+@pytest.mark.skipif(os.environ.get('GH11_BROWSER_ACCEPTANCE') != '1', reason='Explicit isolated Chromium acceptance not requested')
+def test_real_chromium_mapped_ferry_settings_restoration_and_unsupported_rule(ferry_manifest, monkeypatch):
+    app = create_app(ferry_manifest, password=PASSWORD)
+    _run_real_browser(app, monkeypatch, 'browser-ferry-acceptance.cjs',
+                      'PASS_ISOLATED_FERRY_HTTP', {'execute':2, 'validate':2})
+
+
+def test_mapped_ferry_reroute_preserves_rule_and_uses_fresh_native_evidence(ferry_manifest, monkeypatch):
+    from prototypes.graphhopper11.app_request_bridge import RegisteredAppRequestBridge
+    bridge = LocalJavaBridge(ferry_manifest)
+    adapter = RegisteredAppRequestBridge(bridge)
+    identities = {k:ferry_manifest[k] for k in ('graph_version','source_version','policy_version')}
+    supplied = full_app_body();supplied.update(avoid_ferries=True,avoidance_mode='mandatory')
+    execute = bridge._execute;calls = []
+    def counted(*args):
+        calls.append(True)
+        return execute(*args)
+    monkeypatch.setattr(bridge,'_execute',counted)
+    initial = adapter.calculate('ferry_excluded',supplied,identities)
+    reroute = adapter.calculate('ferry_excluded',dict(supplied,is_reroute=True,force_refresh=True),identities)
+    assert len(calls) == 2 and not bridge.cache
+    assert reroute['request_binding'] != initial['request_binding']
+    assert reroute['app_request_context']['is_reroute'] is True
+    assert reroute['policy_report']['rules'] == initial['policy_report']['rules']
+    assert all(item['road_environment'] != 'FERRY' for row in reroute['candidates'] for item in row['ferry_observations'])
+    assert not reroute['navigation_allowed']

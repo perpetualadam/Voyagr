@@ -102,3 +102,12 @@ def test_mapped_toll_capability_requires_literal_operator_opt_in_and_preserves_o
     assert result['navigation_allowed'] is False
     assert result['legal_restrictions']['verification'] == 'UNVERIFIED'
     assert not compile_policy(selected('ferries'), registered_no_tolls=True)['route_preview_allowed']
+
+
+def test_mapped_ferry_capability_is_literal_case_opt_in_and_does_not_grant_other_rules():
+    for value in (False, None, 1, 'true'):
+        assert not compile_policy(selected('ferries'), registered_no_ferries=value)['route_preview_allowed']
+    result = compile_policy(selected('ferries'), registered_no_ferries=True)
+    assert result['rules'][0]['state'] == 'COMPILED' and result['route_preview_allowed']
+    assert result['navigation_allowed'] is False
+    assert not compile_policy(selected('unpaved'), registered_no_ferries=True)['route_preview_allowed']

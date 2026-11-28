@@ -616,3 +616,11 @@ original Milestone 3 selected-settings requirement, not a new milestone. It does
 not close general mandatory avoidance: imported NO values can conceal missing
 OSM tagging, and unrelated rules remain unsupported/unverified. Milestones 4–7
 remain open; no deployment or phone acceptance is inferred.
+
+## 28 November: registered ferry settings parity
+
+The next existing Milestone 3 settings slice is [mapped ferry exclusion](MAPPED_FERRY_PREVIEW.md),
+including GH11.1 vehicle shuttle-train semantics. Registered previews receive
+custom-model exclusion and independent native/transport/cache validation. This
+does not close general ferry-data coverage or permit navigation. Unpaved surface
+classification remains a settings gap; Milestones 4–7 stay open.
