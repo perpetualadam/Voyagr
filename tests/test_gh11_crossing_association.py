@@ -236,3 +236,17 @@ def test_copied_observations_must_match_retained_native_digest(native_inventory,
     monkeypatch.setattr(context,'inventory',lambda *_:(inventory,blocked,digest))
     with pytest.raises(source.SurfaceRefused,match='crossing_native_inventory_changed'):
         associate_inventory(bridge,native['surface_inventory'],native['surface_graph_edges'])
+
+
+def test_other_graph_or_source_context_cannot_be_attached_to_current_bridge(native_inventory,monkeypatch):
+    from dataclasses import replace
+    bridge,native=native_inventory
+    context=bridge.surface_context
+    with monkeypatch.context() as changed:
+        changed.setattr(context,'graph_version','0'*64)
+        with pytest.raises(source.SurfaceRefused,match='crossing_context_binding'):
+            associate_inventory(bridge,native['surface_inventory'],native['surface_graph_edges'])
+    with monkeypatch.context() as changed:
+        changed.setattr(context,'snapshot',replace(context.snapshot,source_version='0'*64))
+        with pytest.raises(source.SurfaceRefused,match='crossing_context_binding'):
+            associate_inventory(bridge,native['surface_inventory'],native['surface_graph_edges'])

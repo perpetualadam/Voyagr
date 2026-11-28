@@ -144,6 +144,9 @@ def associate_inventory(bridge, rows, count):
         raise source.SurfaceRefused('crossing_import_context_required')
     bridge.verify(check_source=True)
     context = bridge.surface_context
+    if (context.graph_version != bridge.manifest['graph_version']
+            or context.snapshot.source_version != bridge.manifest['source_version']):
+        raise source.SurfaceRefused('crossing_context_binding')
     if bridge._surface_inventory_identity is None:
         raise source.SurfaceRefused('crossing_native_inventory_unprimed')
     context.verify()
