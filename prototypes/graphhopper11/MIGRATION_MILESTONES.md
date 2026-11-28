@@ -624,3 +624,14 @@ including GH11.1 vehicle shuttle-train semantics. Registered previews receive
 custom-model exclusion and independent native/transport/cache validation. This
 does not close general ferry-data coverage or permit navigation. Unpaved surface
 classification remains a settings gap; Milestones 4–7 stay open.
+
+## 28 November: source-aware surface validator
+
+The [source-surface validator](SOURCE_SURFACE_VALIDATOR.md) implements a bounded
+raw-source paving allow-list with missing/ambiguous context refusal and native
+GH11.1 parser regressions. Matching observations grant no routing authority;
+mandatory unpaved avoidance remains unsupported until exact imported-edge/source
+association, actual traversal validation and model integration are established.
+This closes only the source-validator slice of the original Milestone 3 settings
+work. Milestone 3 remains PARTIAL; no new graph, deployment or phone acceptance
+is implied, and Milestones 4–7 remain open.
