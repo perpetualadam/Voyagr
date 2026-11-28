@@ -646,3 +646,14 @@ compliant alternatives and no-compliant-preview refusal, restoration and rerouti
 This is bounded XML evidence only. Milestone 3 remains PARTIAL for general-data
 coverage; Milestones 4–7 remain open. No UK/US production import, capacity result,
 phone acceptance or deployment is implied.
+
+## 28 November: default-off registered previews through the real handler
+
+[Normal-handler preview](NORMAL_HANDLER_PREVIEW.md) replaces the disposable UK
+lab's route short-circuit with the actual decorated `/api/route` handler. The
+operator-installed adapter preserves original settings and separate cache scopes,
+checks preview permissions/version bindings, and refuses before legacy fallback.
+The legacy assessor cannot override native negative preview permissions. This
+closes the real-handler connection gap within registered fixtures, subject to
+its recorded test results; it does not close general coverage or enable navigation.
+Milestone 3 remains PARTIAL and Milestones 4–7 remain open. Production is unchanged.

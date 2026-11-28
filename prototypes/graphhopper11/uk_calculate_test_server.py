@@ -69,10 +69,9 @@ def main():
 
     # Explicit fixture-only use of the actual capability/session implementation.
     # The prototype factory still exposes it only on its own app-route paths.
-    @private_cache.module.private_route_session
-    def calculate_route():
-        if request.headers.get('X-GH11-UK-Test') != 'synthetic-only':
-            return jsonify(success=False), 403
+    original_calculate = bridge.calculate
+
+    def calculate_route(case_id, body, requested_versions):
         calls['route'] += 1
         try:
             case_id = request.headers.get('X-GH11-UK-Case','detour')
@@ -91,7 +90,7 @@ def main():
                         changed = json.dumps(report,separators=(',', ':')).encode()
                         store.cache[key] = (expires,changed)
                         store.bytes += len(changed)-len(raw)
-            result = bridge.calculate(case_id, request.get_json(), requested_versions)
+            result = original_calculate(case_id, body, requested_versions)
             if case_id.startswith('matrix_'):
                 calls['accepted'].append(dict(case_id=case_id,
                     app_request=result['app_request_context']['app_request'],
@@ -101,11 +100,15 @@ def main():
                     candidates=len(result['candidates']),
                     legs=[len(row['leg_geometry_ranges']) for row in result['app_preview']['routes']],
                     forbidden=[row['forbidden_traversals'] for row in result['candidates']]))
-            return jsonify(result['app_preview'])
+            return result
         except Refused as error:
             calls['refused'] += 1
-            return jsonify(success=False, error='Isolated registered request refused',
-                           navigation_allowed=False), (504 if str(error)=='transport_timeout' else 422)
+            raise
+
+    bridge.calculate = calculate_route
+    from voyagr.services.routing.gh11_preview import install_registered_preview
+    install_registered_preview(app, bridge, isolated=True,
+        case_selector=lambda: request.headers.get('X-GH11-UK-Case', 'detour'))
 
     def dispatch():
         if request.path == '/__lab__/evidence':
@@ -113,7 +116,9 @@ def main():
         if request.path == '/api/route':
             # Explicit test-only connection; ordinary requests never fall through
             # to GH8/Valhalla/OSRM and no credential is put in generated HTML.
-            return calculate_route()
+            if request.headers.get('X-GH11-UK-Test') != 'synthetic-only':
+                return jsonify(success=False), 403
+            return None  # Traverse the real handler and all three decorators.
         if request.path.startswith('/api/') and request.path != '/api/config':
             return jsonify(success=False, error='Unavailable in isolated fixture'), 503
 

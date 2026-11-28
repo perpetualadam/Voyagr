@@ -23,7 +23,7 @@ from prototypes.graphhopper11.surface_routing import SurfaceContext, identity as
 from prototypes.graphhopper11.surface_policy import SurfaceRefused
 from prototypes.graphhopper11.policy_compiler import compile_policy, normalize_policy, InvalidPolicy, CATEGORIES
 
-SETTINGS_SOURCES = {"surface_policy": Path(__file__).with_name("surface_policy.py"),
+SETTINGS_SOURCES = {"normal_integrity_boundary": Path(__file__).resolve().parents[2] / "voyagr/services/routing/integrity_api.py","normal_handler_preview": Path(__file__).resolve().parents[2] / "voyagr/services/routing/gh11_preview.py","surface_policy": Path(__file__).with_name("surface_policy.py"),
                     "surface_routing": Path(__file__).with_name("surface_routing.py"),"private_cache_adapter": Path(__file__).with_name("private_complete_cache.py"),
                     "private_cache_impl": Path(__file__).resolve().parents[2] / "voyagr/services/routing/private_route_cache.py",
                     "request_bridge": Path(__file__).with_name("app_request_bridge.py"),
