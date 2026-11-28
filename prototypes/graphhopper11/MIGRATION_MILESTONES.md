@@ -635,3 +635,14 @@ association, actual traversal validation and model integration are established.
 This closes only the source-validator slice of the original Milestone 3 settings
 work. Milestone 3 remains PARTIAL; no new graph, deployment or phone acceptance
 is implied, and Milestones 4–7 remain open.
+
+## 28 November: registered source-aware surface enforcement
+
+[Surface routing](SOURCE_SURFACE_ROUTING.md) now connects an observed fresh
+synthetic/operator XML import, complete native inventory, exact quantized source-way
+geometry checks, strict surface model/source-context edge exclusions and independent
+per-candidate/leg/virtual traversal validation. Registered previews cover three/two/one
+compliant alternatives and no-compliant-preview refusal, restoration and rerouting.
+This is bounded XML evidence only. Milestone 3 remains PARTIAL for general-data
+coverage; Milestones 4–7 remain open. No UK/US production import, capacity result,
+phone acceptance or deployment is implied.

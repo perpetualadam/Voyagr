@@ -3040,3 +3040,264 @@ def test_mapped_ferry_reroute_preserves_rule_and_uses_fresh_native_evidence(ferr
     assert reroute['policy_report']['rules'] == initial['policy_report']['rules']
     assert all(item['road_environment'] != 'FERRY' for row in reroute['candidates'] for item in row['ferry_observations'])
     assert not reroute['navigation_allowed']
+
+
+@pytest.fixture(scope='module')
+def surface_manifest(tmp_path_factory):
+    from prototypes.graphhopper11.surface_routing import prepare_observed_import
+    raw=b'''<osm version="0.6">
+      <node id="1" lat="0" lon="0"/><node id="2" lat="0" lon="0.02"/>
+      <node id="3" lat="0" lon="0.01"/><node id="4" lat="0.004" lon="0.01"/>
+      <node id="5" lat="0.0041" lon="0.01"/><node id="6" lat="-0.003" lon="0.01"/>
+      <node id="7" lat="-0.006" lon="0.01"/><node id="8" lat="0.007" lon="0.01"/>
+      <node id="9" lat="0.008" lon="0.01"/><node id="11" lat="0.006" lon="0.01"/>
+      <node id="10" lat="0.0081" lon="0.01"/><node id="12" lat="0.0061" lon="0.01"/><node id="60" lat="-0.0031" lon="0.01"/>
+      <way id="10"><nd ref="1"/><nd ref="3"/><nd ref="2"/><tag k="highway" v="primary"/><tag k="surface" v="gravel"/></way>
+      <way id="11"><nd ref="1"/><nd ref="4"/><nd ref="2"/><tag k="highway" v="track"/><tag k="tracktype" v="grade1"/><tag k="motor_vehicle" v="yes"/><tag k="surface" v="asphalt"/></way>
+      <way id="12"><nd ref="4"/><nd ref="5"/><tag k="highway" v="residential"/><tag k="surface" v="asphalt"/></way>
+      <way id="13"><nd ref="1"/><nd ref="6"/><nd ref="2"/><tag k="highway" v="primary"/><tag k="surface" v="asphalt"/><tag k="surface:backward" v="gravel"/></way>
+      <way id="14"><nd ref="1"/><nd ref="7"/><nd ref="2"/><tag k="highway" v="primary"/></way>
+      <way id="15"><nd ref="1"/><nd ref="8"/><nd ref="2"/><tag k="highway" v="primary"/><tag k="surface" v="mystery"/></way>
+      <way id="16"><nd ref="1"/><nd ref="9"/><nd ref="2"/><tag k="highway" v="residential"/><tag k="surface" v="concrete"/></way>
+      <way id="17"><nd ref="1"/><nd ref="11"/><nd ref="2"/><tag k="highway" v="residential"/><tag k="surface" v="paved"/></way>
+      <way id="18"><nd ref="9"/><nd ref="10"/><tag k="highway" v="residential"/><tag k="surface" v="concrete"/></way>
+      <way id="19"><nd ref="11"/><nd ref="12"/><tag k="highway" v="residential"/><tag k="surface" v="paved"/></way>
+      <way id="20"><nd ref="6"/><nd ref="60"/><tag k="highway" v="primary"/><tag k="surface" v="asphalt"/><tag k="surface:backward" v="gravel"/></way>
+    </osm>'''
+    plain={'id':'surface_primary','points':[[0,0],[0,.02]],'max_snap_distance_m':1,'no_unpaved':True}
+    cases=[plain,dict(plain,id='surface_alternatives',alternatives=True),
+        dict(plain,id='surface_via',points=[[0,0],[.004,.01],[0,.02]],alternatives=True,
+             whole_journey_alternatives=True,stop_preview_mode='continuous_no_turn_reset'),
+        dict(plain,id='surface_partial',points=[[.0008,.002],[.0008,.018]]),
+        dict(plain,id='surface_no_route',points=[[0,0],[0,.01]]),
+        dict(plain,id='surface_combined',no_motorways=True,no_tolls=True,no_ferries=True)]
+    cases += [dict(plain,id='surface_two',alternatives=True,blocked_associations=['paved17'],block_both_directions=True),
+        dict(plain,id='surface_one',alternatives=True,blocked_associations=['paved16','paved17'],block_both_directions=True),
+        dict(plain,id='surface_zero',alternatives=True,blocked_associations=['paved11','paved16','paved17'],block_both_directions=True),
+        dict(plain,id='surface_reverse',points=[[.0008,.018],[.0008,.002]])]
+    associations=[{'id':f'paved{way}','points':[[0,0],[lat,.01],[0,.02]],'max_snap_distance_m':1,
+                   'expected_osm_way_ids':[way]} for way,lat in ((11,.004),(16,.008),(17,.006))]
+    return prepare_observed_import(os.environ['GH11_PROTOTYPE_JAR'],tmp_path_factory.mktemp('surface-proof'),raw,
+                                   {'cases':cases,'associations':associations})
+
+
+@pytest.mark.parametrize('case',['surface_primary','surface_alternatives','surface_via','surface_partial','surface_reverse','surface_combined'])
+def test_source_surface_import_association_model_and_every_candidate(surface_manifest,case):
+    bridge=LocalJavaBridge(surface_manifest)
+    selected=policy_request('unpaved')
+    if case=='surface_combined':
+        selected['requirements'] += [policy_request(name)['requirements'][0] for name in ('motorways','tolls','ferries')]
+    result=bridge.route(case,selected)
+    assert result['selected_settings']['no_unpaved'] is True
+    assert all(rule['state']=='COMPILED' for rule in result['policy_report']['rules'])
+    if case=='surface_combined':assert {rule['category'] for rule in result['policy_report']['rules']}=={'unpaved','motorways','tolls','ferries'}
+    assert result['blocked_edge_keys']
+    for row in result['candidates']:
+        assert row['source_surface_evidence']['status']=='MATCHED_EXACT_QUANTIZED_SOURCE_POLYLINE'
+        assert row['source_surface_evidence']['surface_coverage']=='UNVERIFIED'
+        assert not row['navigation_allowed']
+    assert not result['navigation_allowed']
+    if case=='surface_via':assert all(len(row['waypoint_indices'])==3 for row in result['candidates'])
+
+
+def test_source_surface_unknown_destination_refuses_without_fallback(surface_manifest):
+    with pytest.raises(Refused,match='engine_refused'):
+        LocalJavaBridge(surface_manifest).route('surface_no_route',policy_request('unpaved'))
+
+
+@pytest.mark.parametrize('case,count',[('surface_alternatives',3),('surface_two',2),('surface_one',1)])
+def test_source_surface_three_two_one_independently_validated_alternatives(surface_manifest,case,count):
+    result=LocalJavaBridge(surface_manifest).route(case,policy_request('unpaved'))
+    assert len(result['candidates'])==count
+    assert len({tuple(row['directed_edge_keys']) for row in result['candidates']})==count
+    assert all(row['source_surface_evidence']['navigation_allowed'] is False for row in result['candidates'])
+
+
+def test_source_surface_zero_alternatives_is_a_refusal_not_a_weaker_route(surface_manifest):
+    with pytest.raises(Refused,match='engine_refused'):
+        LocalJavaBridge(surface_manifest).route('surface_zero',policy_request('unpaved'))
+
+
+@pytest.mark.parametrize('fault',['inventory_missing','way_mismatch','surface_mismatch','geometry_mismatch','allowed_way','last_candidate'])
+def test_source_surface_cached_evidence_is_independently_revalidated(surface_manifest,monkeypatch,fault):
+    bridge=LocalJavaBridge(surface_manifest);selected=policy_request('unpaved')
+    bridge.route('surface_alternatives',selected)
+    report=bridge.cache[bridge.binding('surface_alternatives',selected)][1]['cases'][0]
+    if fault=='inventory_missing':report['surface_inventory'].pop()
+    elif fault=='way_mismatch':report['surface_inventory'][0]['osm_way_id']=999
+    elif fault=='surface_mismatch':
+        row=next(row for row in report['surface_inventory'] if row['osm_way_id'] in bridge.surface_context.allowed)
+        row['surface']='GRAVEL'
+    elif fault=='geometry_mismatch':report['surface_inventory'][0]['geometry'][0][0]+=.0001
+    elif fault=='allowed_way':report['surface_allowed_way_ids'].append(13)
+    else:report['candidates'][-1]['directed_edge_keys'][0]=2147483646
+    def forbidden(*_):pytest.fail('Corrupted cache must not silently fall back/recalculate')
+    monkeypatch.setattr(bridge,'_execute',forbidden)
+    with pytest.raises(Refused,match='cached_evidence_refused'):bridge.route('surface_alternatives',selected)
+    assert not bridge.cache
+
+
+def test_source_surface_full_settings_save_restore_and_fresh_reroute(surface_manifest,monkeypatch):
+    from prototypes.graphhopper11.app_request_bridge import RegisteredAppRequestBridge
+    bridge=LocalJavaBridge(surface_manifest);adapter=RegisteredAppRequestBridge(bridge)
+    identities={k:surface_manifest[k] for k in ('graph_version','source_version','policy_version')}
+    request=full_app_body();request.update(avoid_unpaved=True,avoidance_mode='mandatory')
+    result=adapter.calculate('surface_primary',request,identities)
+    assert result['app_request_context']['app_request']==request
+    assert adapter.restore(result['plan_reference'])['candidates']==result['candidates']
+    reroute=adapter.calculate('surface_primary',dict(request,is_reroute=True,force_refresh=True),identities)
+    assert reroute['request_binding']!=result['request_binding']
+    assert reroute['policy_report']['rules']==result['policy_report']['rules']
+    assert not reroute['navigation_allowed']
+    changed=copy.deepcopy(result['plan_reference']);changed['app_request']['avoid_unpaved']=False
+    with pytest.raises(Refused,match='app_reference_changed'):adapter.restore(changed)
+
+
+@pytest.mark.parametrize('field,value',[('import_observed',False),('returncode',1),('graph_version','b'*64),('source_version','b'*64),('builder_sha256','b'*64)])
+def test_source_surface_requires_matching_observed_import_receipt(surface_manifest,tmp_path,field,value):
+    manifest=copy.deepcopy(surface_manifest)
+    registry=json.loads(Path(manifest['paths']['registry']).read_text())
+    registry['observed_surface_import'][field]=value
+    path=tmp_path/'registry.json';path.write_text(json.dumps(registry))
+    rebound=build_manifest(**{key:(path if key=='registry' else manifest['paths'][key])
+                              for key in ('jar','graph','config','registry','source')})
+    with pytest.raises(Refused,match='surface_import_unverified'):LocalJavaBridge(rebound)
+
+
+def test_source_surface_cold_process_cannot_trust_an_unprimed_cache(surface_manifest):
+    producer=LocalJavaBridge(surface_manifest);selected=policy_request('unpaved')
+    producer.route('surface_primary',selected)
+    consumer=LocalJavaBridge(surface_manifest)
+    consumer.cache=copy.deepcopy(producer.cache)
+    with pytest.raises(Refused,match='cached_evidence_refused'):consumer.route('surface_primary',selected)
+    assert not consumer.cache
+    assert consumer.route('surface_primary',selected)['success'] is True
+
+
+def test_source_surface_log_change_is_refused_before_cache_use(surface_manifest):
+    bridge=LocalJavaBridge(surface_manifest);selected=policy_request('unpaved')
+    bridge.route('surface_primary',selected)
+    log=Path(surface_manifest['paths']['source']).parent/'surface-import.log';original=log.read_bytes()
+    try:
+        log.write_bytes(original+b'changed')
+        with pytest.raises(Refused,match='surface_import_unverified'):bridge.route('surface_primary',selected)
+    finally:log.write_bytes(original)
+
+
+@pytest.mark.skipif(os.environ.get('GH11_BROWSER_ACCEPTANCE') != '1', reason='Explicit isolated Chromium acceptance not requested')
+def test_real_chromium_source_surface_rule_reference_and_unsupported_rule(surface_manifest,monkeypatch):
+    _run_real_browser(create_app(surface_manifest,password=PASSWORD),monkeypatch,'browser-surface-acceptance.cjs',
+        'PASS_ISOLATED_SURFACE_HTTP',{'execute':2,'validate':2})
+
+
+def test_source_surface_native_postcheck_refuses_gravel_and_asphalt_with_excluded_way(surface_manifest, tmp_path):
+    """Independently exercise the native checker, bypassing the request's custom model."""
+    harness = tmp_path / 'SourceSurfacePostcheck.java'
+    harness.write_text(r'''import com.graphhopper.*;
+import com.graphhopper.jackson.Jackson;
+import com.graphhopper.routing.weighting.Weighting;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import java.io.File;
+import java.net.URLClassLoader;
+import java.lang.reflect.*;
+import java.util.*;
+public class SourceSurfacePostcheck {
+ public static void main(String[] args) throws Exception {
+  var compiler=javax.tools.ToolProvider.getSystemJavaCompiler();
+  if(compiler==null || compiler.run(null,null,null,"-classpath",args[0],"-d",args[4],args[3])!=0)
+   throw new IllegalStateException("checker compilation failed");
+  try(var loader=new URLClassLoader(new java.net.URL[]{new File(args[4]).toURI().toURL()},SourceSurfacePostcheck.class.getClassLoader())) {
+   var checker=Class.forName("ReadOnlyRouteRegression",true,loader);
+   var validate=checker.getDeclaredMethod("validate",GraphHopper.class,ResponsePath.class,boolean.class,boolean.class,boolean.class,Set.class,Set.class,Weighting.class);
+   validate.setAccessible(true);
+   var tree=new ObjectMapper(new YAMLFactory()).readTree(new File(args[1]));
+   var config=Jackson.newObjectMapper().treeToValue(tree.get("graphhopper"),GraphHopperConfig.class);
+   config.putObject("graph.location",args[2]).putObject("datareader.file","");
+   var hopper=new GraphHopper();
+   try {
+    hopper.init(config).setAllowWrites(false);
+    if(!hopper.load())throw new IllegalStateException("fixture required");
+    int refused=0;
+    for(int mode=0;mode<2;mode++) {
+     var request=new GHRequest().setProfile("car").setPathDetails(List.of("edge_key"))
+      .putHint("ch.disable",true).putHint("lm.disable",true).putHint("way_point_max_distance",0);
+     request.addPoint(new com.graphhopper.util.shapes.GHPoint(0,0));
+     if(mode==1)request.addPoint(new com.graphhopper.util.shapes.GHPoint(-.003,.01));
+     request.addPoint(new com.graphhopper.util.shapes.GHPoint(0,mode==0?.01:.02));
+     request.putHint("pass_through",true);
+     var response=hopper.route(request);
+     if(response.hasErrors())throw new IllegalStateException("baseline failed");
+     var path=response.getBest();var weighting=hopper.createWeighting(hopper.getProfile("car"),request.getHints());
+     validate.invoke(null,hopper,path,false,false,false,null,Set.of(),weighting);
+     try {validate.invoke(null,hopper,path,false,false,false,Set.of(11,12,16,17,18,19),Set.of(),weighting);}
+     catch(InvocationTargetException error) {
+      if(!"mandatory source surface exclusion violated".equals(error.getCause().getMessage()))throw error;
+      refused++;continue;
+     }
+     throw new IllegalStateException("unsafe native path accepted");
+    }
+    if(refused!=2)throw new IllegalStateException("surface/context proof incomplete");
+    System.out.println("PASS_SOURCE_SURFACE_POSTCHECKS GRAVEL_SOURCE_CONTEXT=2 navigation=DISABLED");
+   }finally{hopper.close();}
+  }
+ }
+}''')
+    result = subprocess.run(['java','-Xmx512m','--class-path',surface_manifest['paths']['jar'],str(harness),
+        surface_manifest['paths']['jar'],surface_manifest['paths']['config'],surface_manifest['paths']['graph'],
+        str(Path(__file__).resolve().parents[1]/'prototypes/graphhopper11/ReadOnlyRouteRegression.java'),str(tmp_path)],
+        text=True,capture_output=True,timeout=90)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'PASS_SOURCE_SURFACE_POSTCHECKS GRAVEL_SOURCE_CONTEXT=2 navigation=DISABLED' in result.stdout
+
+
+@pytest.mark.parametrize('fault',['coordinated_truncate','import_source_changed'])
+def test_source_surface_inventory_digest_and_source_change_cannot_reuse_cache(surface_manifest,fault):
+    bridge=LocalJavaBridge(surface_manifest);selected=policy_request('unpaved')
+    bridge.route('surface_primary',selected)
+    if fault=='coordinated_truncate':
+        report=bridge.cache[bridge.binding('surface_primary',selected)][1]['cases'][0]
+        report['surface_inventory'].pop();report['surface_graph_edges']-=1
+        with pytest.raises(Refused,match='cached_evidence_refused'):bridge.route('surface_primary',selected)
+    else:
+        path=Path(surface_manifest['paths']['source']);data=path.read_bytes()
+        try:
+            path.write_bytes(data.replace(b'surface" v="asphalt',b'surface" v="gravel',1))
+            with pytest.raises(Refused,match='surface_source_changed'):bridge.route('surface_primary',selected)
+        finally:path.write_bytes(data)
+
+
+def test_source_surface_duplicate_geometry_is_ambiguous_even_with_way_id_hint(surface_manifest):
+    bridge=LocalJavaBridge(surface_manifest);selected=policy_request('unpaved')
+    bridge.route('surface_primary',selected)
+    row=bridge.cache[bridge.binding('surface_primary',selected)][1]['cases'][0]
+    context=copy.copy(bridge.surface_context)
+    context.ways=dict(context.ways);context.ways[999]=context.ways[11]
+    from prototypes.graphhopper11.surface_policy import SurfaceRefused
+    with pytest.raises(SurfaceRefused,match='surface_edge_association_unverified'):
+        context.inventory(row['surface_inventory'],row['surface_graph_edges'])
+
+
+def test_source_surface_complete_stop_legs_preserve_rule_dwell_and_restore(surface_manifest):
+    from prototypes.graphhopper11.app_request_bridge import RegisteredAppRequestBridge
+    request=full_app_body();request.update(avoid_unpaved=True,avoidance_mode='mandatory')
+    script='''
+const r=require('./static/js/modules/navigation/routing-request.js');
+const j=require('./static/js/modules/navigation/journey-plan.js');
+const body=JSON.parse(process.argv[1]);
+body.stops=r.mapStopsForApi([{lat:.004,lon:.01,name:'Synthetic surface stop',duration:0,provenance:'coordinates',original_index:0}]);
+body.total_stop_time=body.stops[0].duration;
+body.journey_context=j.applyDrivingArrival(body,{dataset:{journeySource:'coordinates'}},{dataset:{journeySource:'coordinates'}},null);
+console.log(JSON.stringify(body));
+'''
+    request=json.loads(subprocess.check_output(['node','-e',script,json.dumps(request)],text=True,timeout=10))
+    adapter=RegisteredAppRequestBridge(LocalJavaBridge(surface_manifest))
+    identities={k:surface_manifest[k] for k in ('graph_version','source_version','policy_version')}
+    result=adapter.calculate('surface_via',request,identities)
+    assert result['alternative_search']['independent_legs'] is False
+    for row,candidate in zip(result['app_preview']['routes'],result['candidates']):
+        assert len(row['leg_geometry_ranges'])==2 and row['dwell_duration_minutes']==0
+        assert row['journey_context']['ordered_stops'][0]['duration_minutes']==0
+        assert candidate['source_surface_evidence']['status']=='MATCHED_EXACT_QUANTIZED_SOURCE_POLYLINE'
+        assert not row['navigation_allowed']
+    assert adapter.restore(result['plan_reference'])['candidates']==result['candidates']

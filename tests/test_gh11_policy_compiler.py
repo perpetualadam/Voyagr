@@ -111,3 +111,12 @@ def test_mapped_ferry_capability_is_literal_case_opt_in_and_does_not_grant_other
     assert result['rules'][0]['state'] == 'COMPILED' and result['route_preview_allowed']
     assert result['navigation_allowed'] is False
     assert not compile_policy(selected('unpaved'), registered_no_ferries=True)['route_preview_allowed']
+
+
+def test_registered_source_surface_capability_is_literal_and_only_preview_eligibility():
+    for value in (False,None,1,'true'):
+        assert not compile_policy(selected('unpaved'),registered_no_unpaved=value)['route_preview_allowed']
+    result=compile_policy(selected('unpaved'),registered_no_unpaved=True)
+    assert result['route_preview_allowed'] and result['rules'][0]['state']=='COMPILED'
+    assert result['navigation_allowed'] is False and result['legal_restrictions']['verification']=='UNVERIFIED'
+    assert not compile_policy(selected('railway_crossings'),registered_no_unpaved=True)['route_preview_allowed']

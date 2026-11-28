@@ -109,6 +109,23 @@ public class ReadOnlyRouteRegression {
         if(!ok) throw new IllegalStateException(reason);
     }
 
+    static final Set<Surface> PAVED=Set.of(Surface.PAVED,Surface.ASPHALT,Surface.CONCRETE,Surface.PAVING_STONES,Surface.COBBLESTONE);
+    static List<Map<String,Object>> surfaceInventory(GraphHopper hopper) {
+        require(hopper.getBaseGraph().getEdges()>0 && hopper.getBaseGraph().getEdges()<=512,"surface inventory size unverified");
+        var way=hopper.getEncodingManager().getIntEncodedValue("osm_way_id");
+        var surface=hopper.getEncodingManager().getEnumEncodedValue("surface",Surface.class);
+        List<Map<String,Object>> rows=new ArrayList<>();int count=0;
+        var edges=hopper.getBaseGraph().getAllEdges();
+        while(edges.next()) {
+            var shape=edges.fetchWayGeometry(FetchMode.ALL);count+=shape.size();
+            require(count<=4096,"surface inventory geometry limit");
+            List<List<Double>> points=new ArrayList<>();
+            for(int i=0;i<shape.size();i++)points.add(List.of(shape.getLon(i),shape.getLat(i)));
+            rows.add(Map.of("edge_key",edges.getEdgeKey(),"osm_way_id",edges.get(way),"surface",edges.get(surface).name(),"geometry",points));
+        }
+        return rows;
+    }
+
     static List<Integer> validate(GraphHopper hopper,ResponsePath path,boolean noMotorways,boolean noTolls,Set<Integer> blocked,
                                   com.graphhopper.routing.weighting.Weighting weighting) {
         return validate(hopper,path,noMotorways,noTolls,false,blocked,weighting);
@@ -116,6 +133,11 @@ public class ReadOnlyRouteRegression {
 
     static List<Integer> validate(GraphHopper hopper,ResponsePath path,boolean noMotorways,boolean noTolls,boolean noFerries,
                                   Set<Integer> blocked,com.graphhopper.routing.weighting.Weighting weighting) {
+        return validate(hopper,path,noMotorways,noTolls,noFerries,null,blocked,weighting);
+    }
+
+    static List<Integer> validate(GraphHopper hopper,ResponsePath path,boolean noMotorways,boolean noTolls,boolean noFerries,
+                                  Set<Integer> pavedWays,Set<Integer> blocked,com.graphhopper.routing.weighting.Weighting weighting) {
         var points=path.getPoints();
         require(path.getDistance()>0 && points.size()>=2,"invalid geometry");
         for(int i=0;i<points.size();i++)
@@ -145,6 +167,11 @@ public class ReadOnlyRouteRegression {
             if(noFerries) {
                 var environment=hopper.getEncodingManager().getEnumEncodedValue("road_environment",RoadEnvironment.class);
                 require(edge.get(environment)!=RoadEnvironment.FERRY,"mandatory mapped ferry exclusion violated");
+            }
+            if(pavedWays!=null) {
+                var surface=hopper.getEncodingManager().getEnumEncodedValue("surface",Surface.class);
+                var way=hopper.getEncodingManager().getIntEncodedValue("osm_way_id");
+                require(PAVED.contains(edge.get(surface)) && pavedWays.contains(edge.get(way)),"mandatory source surface exclusion violated");
             }
             // A via point can split one original directed edge into successive intervals.
             if(keys.isEmpty() || keys.get(keys.size()-1)!=key) {
@@ -593,7 +620,7 @@ public class ReadOnlyRouteRegression {
     // Registered preview only: search complete journeys, never splice independent legs.
     // Budget exhaustion can return fewer validated routes; it proves no route count.
     static GHResponse wholeJourneyAlternatives(GraphHopper hopper,GHRequest request,
-            Set<Integer> mandatory,boolean noMotorways,boolean noTolls,boolean noFerries,Map<String,Object> result) {
+            Set<Integer> mandatory,boolean noMotorways,boolean noTolls,boolean noFerries,Set<Integer> pavedWays,Map<String,Object> result) {
         ArrayDeque<Set<Integer>> pending=new ArrayDeque<>();pending.add(Set.copyOf(mandatory));
         Set<Set<Integer>> queued=new HashSet<>();queued.add(Set.copyOf(mandatory));
         Set<List<Integer>> seen=new HashSet<>();GHResponse combined=new GHResponse();
@@ -613,7 +640,7 @@ public class ReadOnlyRouteRegression {
                 }
                 require(response.getAll().size()==1,"whole-journey search must calculate one complete path");
                 ResponsePath path=response.getBest();
-                List<Integer> keys=validate(hopper,path,noMotorways,noTolls,noFerries,exclusions,
+                List<Integer> keys=validate(hopper,path,noMotorways,noTolls,noFerries,pavedWays,exclusions,
                     hopper.createWeighting(hopper.getProfile("car"),request.getHints()));
                 if(!seen.add(keys))continue;
                 combined.add(path);
@@ -712,6 +739,27 @@ public class ReadOnlyRouteRegression {
             require(!test.has("no_tolls") || test.get("no_tolls").isBoolean(),"invalid toll flag");
             boolean noFerries=test.path("no_ferries").asBoolean(false);
             require(!test.has("no_ferries") || test.get("no_ferries").isBoolean(),"invalid ferry flag");
+            boolean noUnpaved=test.path("no_unpaved").asBoolean(false);
+            require(!test.has("no_unpaved") || test.get("no_unpaved").isBoolean(),"invalid surface flag");
+            Set<Integer> pavedWays=null;
+            result.put("no_unpaved",noUnpaved);
+            if(noUnpaved) {
+                var rules=test.path("_source_surface_rules");var allowed=rules.path("allowed_way_ids");
+                require(allowed.isArray() && allowed.size()<=64,"source surface rules required");
+                pavedWays=new TreeSet<>();
+                for(var value:allowed) {
+                    require(value.isIntegralNumber() && value.canConvertToInt() && value.intValue()>0,"invalid source way identity");
+                    require(pavedWays.add(value.intValue()),"duplicate source way identity");
+                }
+                var inventory=surfaceInventory(hopper);
+                for(var edge:inventory)if(!pavedWays.contains(((Number)edge.get("osm_way_id")).intValue())) {
+                    int key=((Number)edge.get("edge_key")).intValue();blocked.add(key);blocked.add(key^1);
+                }
+                result.put("surface_inventory",inventory);
+                result.put("surface_graph_edges",hopper.getBaseGraph().getEdges());
+                result.put("surface_allowed_way_ids",new ArrayList<>(pavedWays));
+                result.put("blocked_edge_keys",new ArrayList<>(new TreeSet<>(blocked)));
+            }
             result.put("no_ferries",noFerries);
             result.put("no_tolls",noTolls);
             result.put("no_motorways",noMotorways);
@@ -734,7 +782,11 @@ public class ReadOnlyRouteRegression {
                 hopper.getEncodingManager().getEnumEncodedValue("road_environment",RoadEnvironment.class);
                 exclusionsModel.addToPriority(If("road_environment == FERRY",MULTIPLY,"0"));
             }
-            if(noMotorways || noTolls || noFerries)request.setCustomModel(exclusionsModel);
+            if(noUnpaved) {
+                String condition="surface != PAVED && surface != ASPHALT && surface != CONCRETE && surface != PAVING_STONES && surface != COBBLESTONE";
+                exclusionsModel.addToPriority(If(condition,MULTIPLY,"0"));
+            }
+            if(noMotorways || noTolls || noFerries || noUnpaved)request.setCustomModel(exclusionsModel);
             if(visits.size()>2) request.putHint("pass_through",true);
             result.put("pass_through",visits.size()>2);
             if(anchorStart>=0 && !blocked.isEmpty()) {
@@ -742,7 +794,7 @@ public class ReadOnlyRouteRegression {
                 var baseline=hopper.route(request);
                 result.put("baseline_query_ms",(System.nanoTime()-baselineStart)/1e6);
                 require(!baseline.hasErrors() && !baseline.getAll().isEmpty(),"anchor baseline unavailable");
-                var keys=validate(hopper,baseline.getBest(),noMotorways,noTolls,noFerries,Set.of(),
+                var keys=validate(hopper,baseline.getBest(),noMotorways,noTolls,noFerries,pavedWays,Set.of(),
                     hopper.createWeighting(hopper.getProfile("car"),request.getHints()));
                 if(test.path("diagnose_anchors").asBoolean(false)) result.put("baseline_anchor_diagnostics",
                     anchorDiagnostic(hopper,request,baseline.getBest(),keys,anchorStart,anchorEnd,Set.of()));
@@ -751,7 +803,7 @@ public class ReadOnlyRouteRegression {
             }
             request.putHint(BLOCKS,Set.copyOf(blocked));
             if(test.path("diagnose_exact_nodes").asBoolean(false)) {
-                require(anchorStart>=0 && !noMotorways && !noTolls && !noFerries && !alternatives,"exact-node diagnostic requires plain anchored case");
+                require(anchorStart>=0 && !noMotorways && !noTolls && !noFerries && !noUnpaved && !alternatives,"exact-node diagnostic requires plain anchored case");
                 result.put("exact_node_diagnostic",exactNodeDiagnostic(hopper,request,anchorStart,anchorEnd,nodeBudget,blocked));
             }
             long start=System.nanoTime();
@@ -761,7 +813,7 @@ public class ReadOnlyRouteRegression {
                     require(anchorStart>=0 && !alternatives && visits.size()==2,"pinning requires two association-derived anchors");
                     result.put("endpoint_mode","request_scoped_exact_tower_nodes");
                     response=((ExclusionHopper)hopper).routeAnchored(request,anchorStart,anchorEnd);
-                } else if(wholeAlternatives) response=wholeJourneyAlternatives(hopper,request,blocked,noMotorways,noTolls,noFerries,result);
+                } else if(wholeAlternatives) response=wholeJourneyAlternatives(hopper,request,blocked,noMotorways,noTolls,noFerries,pavedWays,result);
                 else response=hopper.route(request);
             }
             finally { result.put("query_ms",(System.nanoTime()-start)/1e6); }
@@ -773,7 +825,7 @@ public class ReadOnlyRouteRegression {
             require(!response.getAll().isEmpty() && response.getAll().size()<=(alternatives?3:1),"invalid candidate count");
             List<Map<String,Object>> candidates=new ArrayList<>(); Set<List<Integer>> seen=new HashSet<>();
             for(ResponsePath path:response.getAll()) {
-                List<Integer> keys=validate(hopper,path,noMotorways,noTolls,noFerries,blocked,
+                List<Integer> keys=validate(hopper,path,noMotorways,noTolls,noFerries,pavedWays,blocked,
                     hopper.createWeighting(hopper.getProfile("car"),request.getHints()));
                 if(anchorStart>=0) {
                     if(test.path("diagnose_anchors").asBoolean(false)) result.put("anchor_diagnostics",

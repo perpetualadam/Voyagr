@@ -292,3 +292,25 @@ def test_in_place_validator_update_cannot_mint_new_snapshot_without_reload(tmp_p
     monkeypatch.setattr(policy,'_validator_version',lambda:'b'*64)
     with pytest.raises(policy.SurfaceRefused,match='surface_validator_changed'):
         policy.load_source(path,snapshot.source_version)
+
+
+@pytest.mark.parametrize('shape,part',[
+    ([[0,0],[.01,0],[.02,0]],[[.002,0],[.018,0]]),
+    ([[.02,0],[0,0]],[[.018,0],[.002,0]]),
+    ([[0,0],[.01,.004],[.02,0]],[[.002,.0008],[.01,.004],[.018,.0008]]),
+])
+def test_exact_quantized_virtual_subcurve_accepts_forward_reverse_and_bends(shape,part):
+    from prototypes.graphhopper11.surface_routing import _check_interval
+    _check_interval(shape,part)
+
+
+@pytest.mark.parametrize('part',[
+    [[.002,.0008],[.018,.0008]], # Shortcut across a source bend.
+    [[.002,.0008001],[.01,.004],[.018,.0008]], # Nearby parallel geometry is not association.
+    [[.018,.0008],[.01,.004],[.002,.0008]], # Wrong directed orientation.
+    [[.002,.0008],[.01,.003],[.018,.0008]], # Displaced interior geometry.
+])
+def test_exact_quantized_virtual_subcurve_refuses_unproved_geometry(part):
+    from prototypes.graphhopper11.surface_routing import _check_interval
+    with pytest.raises(policy.SurfaceRefused,match='surface_virtual_geometry_unverified'):
+        _check_interval([[0,0],[.01,.004],[.02,0]],part)

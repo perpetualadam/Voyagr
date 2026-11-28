@@ -4,6 +4,8 @@ This implements the validation layer identified by the unpaved-surface audit on
 PR #540. It is deliberately separate from routing activation. No production code,
 existing graph, VPS, settings, authentication or device data changes. General
 mandatory unpaved avoidance remains unsupported; navigation remains disabled.
+The bounded registered route integration now has separate checks in
+[SOURCE_SURFACE_ROUTING.md](SOURCE_SURFACE_ROUTING.md).
 
 ## Implemented
 
@@ -62,10 +64,10 @@ A report says PASS_SOURCE_SURFACE_CHECKS_ONLY. It always retains:
 This API compares scalar observations; a matching edge key/OSM-way ID or graph
 version supplied by a caller is **not** proof that a real imported edge or route
 has that identity. The operator snapshot and hashes are not signed certificates.
-Nothing accepts this report as a public routing capability. The settings compiler,
-registered app endpoints, graph import/configuration and production routing are
-unchanged. An enabled mandatory unpaved rule still refuses before routing/cache
-access, even when other registered road exclusions are available.
+Nothing accepts this report as a public routing capability. The standalone report cannot enable the settings compiler. The registered
+source-aware integration additionally requires an observed import and independent
+native edge/geometry/traversal evidence; see SOURCE_SURFACE_ROUTING.md. Other cases
+continue refusing mandatory unpaved rules before routing/cache access.
 
 ## Independent runtime evidence
 
@@ -92,7 +94,9 @@ The legacy application proxy remains unchanged at
 ## Required next integration
 
 This completes the source-validator slice, not full unpaved avoidance or
-Milestone 3. A future isolated adapter must independently establish graph-import
+Milestone 3. The bounded registered XML adapter now implements the checks described in
+SOURCE_SURFACE_ROUTING.md. General PBF/complex-geometry coverage remains unsupported.
+Any broader adapter must independently establish graph-import
 lineage and exact original edge-to-source-way membership, import surface into a
 new separately approved graph, and attest actual QueryGraph traversals. It must
 apply a strict surface model together with source-context exclusions and run this

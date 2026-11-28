@@ -45,7 +45,7 @@ def normalize_policy(value):
     return selected
 
 
-def compile_policy(value, *, registered_no_motorways=False, registered_no_tolls=False, registered_no_ferries=False):
+def compile_policy(value, *, registered_no_motorways=False, registered_no_tolls=False, registered_no_ferries=False, registered_no_unpaved=False):
     selected = normalize_policy(value)
     rows, blocked, warnings = [], [], []
     profile_supported = selected['profile'] == 'car'
@@ -61,6 +61,8 @@ def compile_policy(value, *, registered_no_motorways=False, registered_no_tolls=
             state, reason = 'COMPILED', 'registered_mapped_toll_model_and_edge_validation'
         elif category == 'ferries' and registered_no_ferries is True:
             state, reason = 'COMPILED', 'registered_mapped_ferry_model_and_edge_validation'
+        elif category == 'unpaved' and registered_no_unpaved is True:
+            state, reason = 'COMPILED', 'registered_source_surface_model_and_edge_validation'
         elif category in DATA_DEPENDENT:
             state, reason = 'UNVERIFIED', 'general_association_coverage_or_freshness_unproven'
         else:

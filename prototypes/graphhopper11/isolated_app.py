@@ -19,9 +19,12 @@ import threading
 import time
 
 from flask import Flask, Response, jsonify, request
+from prototypes.graphhopper11.surface_routing import SurfaceContext, identity as surface_identity
+from prototypes.graphhopper11.surface_policy import SurfaceRefused
 from prototypes.graphhopper11.policy_compiler import compile_policy, normalize_policy, InvalidPolicy, CATEGORIES
 
-SETTINGS_SOURCES = {"private_cache_adapter": Path(__file__).with_name("private_complete_cache.py"),
+SETTINGS_SOURCES = {"surface_policy": Path(__file__).with_name("surface_policy.py"),
+                    "surface_routing": Path(__file__).with_name("surface_routing.py"),"private_cache_adapter": Path(__file__).with_name("private_complete_cache.py"),
                     "private_cache_impl": Path(__file__).resolve().parents[2] / "voyagr/services/routing/private_route_cache.py",
                     "request_bridge": Path(__file__).with_name("app_request_bridge.py"),
                     "adapter": Path(__file__).with_name("app_settings_adapter.py"),
@@ -120,6 +123,11 @@ class LocalJavaBridge:
             if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", name) or name in self.cases:
                 raise Refused("registry_identity")
             self.cases[name] = case
+        self.surface_context=None
+        self._surface_inventory_identity=None
+        if any(case.get('no_unpaved') is True for case in self.cases.values()):
+            try:self.surface_context=SurfaceContext(self.manifest,self.registry)
+            except SurfaceRefused as error:raise Refused(str(error)) from None
         self.lock = threading.Lock()
         # Bounded, process-local public fixtures only. Never persisted or shared
         # with production; cache entries retain raw evidence, not trusted verdicts.
@@ -131,14 +139,19 @@ class LocalJavaBridge:
                 "no_motorways": bool(case.get("no_motorways", False)),
                 **({"no_tolls": True} if case.get("no_tolls") is True else {}),
                 **({"no_ferries": True} if case.get("no_ferries") is True else {}),
+                **({"no_unpaved": True} if case.get("no_unpaved") is True else {}),
                 "mandatory_associations": sorted(case.get("blocked_associations", [])),
                 "both_directions": bool(case.get("block_both_directions", False))}
 
     def policy(self, case_id, selected=None):
+        if self.cases[case_id].get('no_unpaved') is True and self.surface_context is not None:
+            try:self.surface_context.verify()
+            except SurfaceRefused as error:raise Refused(str(error)) from None
         return compile_policy(selected if selected is not None else {'profile':'car','requirements':[]},
                               registered_no_motorways=self.cases[case_id].get('no_motorways') is True,
                               registered_no_tolls=self.cases[case_id].get('no_tolls') is True,
-                              registered_no_ferries=self.cases[case_id].get('no_ferries') is True)
+                              registered_no_ferries=self.cases[case_id].get('no_ferries') is True,
+                              registered_no_unpaved=self.cases[case_id].get('no_unpaved') is True and self.surface_context is not None)
 
     def plan_reference(self, case_id, selected=None):
         result = {"schema": 2 if selected is not None else 1, "case_id": case_id,
@@ -242,6 +255,8 @@ class LocalJavaBridge:
                 raise Refused('cached_evidence_refused') from None
             if cached is not None:
                 try:
+                    if self.cases[case_id].get('no_unpaved') is True and self._surface_inventory_identity is None:
+                        raise Refused('surface_cache_proof_unverified')
                     # Re-run the same independent validation for every candidate.
                     result = self.validate(copy.deepcopy(cached if private else cached[1]), self.cases[case_id], selected)
                     self.verify()
@@ -255,6 +270,9 @@ class LocalJavaBridge:
             fixture = copy.deepcopy(self.registry)
             case = copy.deepcopy(self.cases[case_id])
             case["include_path_data"] = True
+            if case.get('no_unpaved') is True:
+                try:case['_source_surface_rules']=self.surface_context.rules()
+                except SurfaceRefused as error:raise Refused(str(error)) from None
             fixture["cases"] = [case]
             with tempfile.TemporaryDirectory(prefix="voyagr-gh11-app-") as directory:
                 path = Path(directory) / "request.json"
@@ -262,6 +280,8 @@ class LocalJavaBridge:
                 report = self._execute(path, directory)
             self.verify()
             result = self.validate(report, case, selected)
+            if case.get('no_unpaved') is True:
+                self._surface_inventory_identity=surface_identity(report['cases'][0]['surface_inventory'])
             if private:
                 evidence_cache.set(cache_key,report)
             elif not force_refresh:
@@ -290,6 +310,18 @@ class LocalJavaBridge:
             raise Refused("settings_evidence_mismatch")
         if result.get("no_ferries", False) is not (case.get("no_ferries") is True):
             raise Refused("settings_evidence_mismatch")
+        surface_inventory=None;surface_blocks=set()
+        if result.get('no_unpaved',False) is not (case.get('no_unpaved') is True):
+            raise Refused('settings_evidence_mismatch')
+        if case.get('no_unpaved') is True:
+            try:
+                if result.get('surface_allowed_way_ids')!=list(self.surface_context.allowed):
+                    raise SurfaceRefused('surface_rules_mismatch')
+                surface_inventory,surface_blocks,inventory_identity=self.surface_context.inventory(
+                    result.get('surface_inventory'),result.get('surface_graph_edges'))
+                if self._surface_inventory_identity is not None and inventory_identity!=self._surface_inventory_identity:
+                    raise SurfaceRefused('surface_inventory_changed')
+            except SurfaceRefused as error:raise Refused(str(error)) from None
         if case.get('whole_journey_alternatives') is True:
             search=result.get('alternative_search')
             if (case.get('alternatives') is not True or result.get('alternative_generation')!='bounded_whole_journey_exclusion'
@@ -318,7 +350,7 @@ class LocalJavaBridge:
             sources[source["id"]] = source_keys
         if set(sources) != {s["id"] for s in self.registry.get("associations", [])}:
             raise Refused("association_registry_mismatch")
-        expected = set()
+        expected = set(surface_blocks)
         for name in case.get("blocked_associations", []):
             if name not in sources:
                 raise Refused("association_missing")
@@ -373,6 +405,9 @@ class LocalJavaBridge:
                                or item["road_environment"] not in ("ROAD", "BRIDGE", "TUNNEL", "FORD", "OTHER")
                                for item, key in zip(observations, keys))):
                     raise Refused("ferry_evidence_mismatch")
+            if surface_inventory is not None:
+                try:row['source_surface_evidence']=self.surface_context.validate_keys(surface_inventory,keys,coords,intervals)
+                except SurfaceRefused as error:raise Refused(str(error)) from None
             validate_query_traversal(row.get("query_graph_intervals"), coords, intervals)
             identities.add(tuple(keys))
             instructions = row.get("instruction_details")
@@ -417,6 +452,7 @@ class LocalJavaBridge:
                                     "toll_data_coverage": "UNVERIFIED"} if case.get("no_tolls") is True else {}),
                                 **({"ferry_observations": copy.deepcopy(row["ferry_observations"]),
                                     "ferry_data_coverage": "UNVERIFIED"} if case.get("no_ferries") is True else {}),
+                                **({"source_surface_evidence": copy.deepcopy(row["source_surface_evidence"])} if surface_inventory is not None else {}),
                                 "query_graph_scope": "current_request_only",
                                 "navigation_allowed": False, "scope": "selected_fixture_graph_checks_only"})
         m = self.manifest
