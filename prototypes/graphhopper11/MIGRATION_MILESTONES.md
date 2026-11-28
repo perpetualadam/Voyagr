@@ -668,3 +668,14 @@ parallel/bridge/footpath controls, bound fresh inventory and stale graph/source
 refusal. It grants no routing authority; mandatory crossing avoidance still refuses.
 Registered exclusion/traversal integration and general coverage remain open.
 Milestone 3 is PARTIAL; Milestones 4–7 are not closed by this supporting evidence.
+
+## 28 November: registered crossing exclusions and independent traversal checks
+
+[Registered crossing preview](REGISTERED_CROSSING_PREVIEW.md) connects the bounded
+source/inventory proof to explicit operator registration, request-local native edge
+exclusion and independent native/Python validation of every candidate and complete
+leg. Cache evidence, restored settings, reroutes and negative permissions remain
+bound. Unregistered or ambiguous mandatory crossing avoidance still refuses.
+General coverage/freshness, legal correctness and Milestones 4–7 remain open;
+Milestone 3 stays PARTIAL. PR #541 remains unmerged. No deployment, VPS operation
+or physical-phone acceptance accompanies this change.

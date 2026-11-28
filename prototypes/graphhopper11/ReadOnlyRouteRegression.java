@@ -760,6 +760,22 @@ public class ReadOnlyRouteRegression {
                 result.put("surface_allowed_way_ids",new ArrayList<>(pavedWays));
                 result.put("blocked_edge_keys",new ArrayList<>(new TreeSet<>(blocked)));
             }
+            boolean noCrossings=test.path("no_railway_crossings").asBoolean(false);
+            require(!test.has("no_railway_crossings") || test.get("no_railway_crossings").isBoolean(),"invalid crossing flag");
+            result.put("no_railway_crossings",noCrossings);
+            if(noCrossings) {
+                var keys=test.path("_source_crossing_keys");
+                require(noUnpaved && keys.isArray() && !keys.isEmpty() && keys.size()<=1024,"crossing source keys required");
+                Set<Integer> crossingKeys=new TreeSet<>();
+                for(var key:keys) {
+                    require(key.isIntegralNumber() && key.canConvertToInt() && key.intValue()>=0
+                        && key.intValue()<2*hopper.getBaseGraph().getEdges(),"invalid crossing key");
+                    require(crossingKeys.add(key.intValue()),"duplicate crossing key");
+                }
+                for(int key:crossingKeys)require(crossingKeys.contains(key^1),"crossing directions incomplete");
+                blocked.addAll(crossingKeys);
+                result.put("blocked_edge_keys",new ArrayList<>(new TreeSet<>(blocked)));
+            }
             result.put("no_ferries",noFerries);
             result.put("no_tolls",noTolls);
             result.put("no_motorways",noMotorways);

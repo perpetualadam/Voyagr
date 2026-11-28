@@ -61,9 +61,10 @@ jobs:
   synthetic:
     # Playwright 1.56.1 supports Ubuntu 24.04; latest may advance beyond it.
     runs-on: ubuntu-24.04
-    # Previous exact-head native + full-page browser acceptance took 14m15s.
-    # Allow setup/expanded fixture coverage margin; individual transport/browser limits stay unchanged.
-    timeout-minutes: 20
+    # Previous exact-head native/browser acceptance took 16m48s. Crossing
+    # exclusion, stop/reroute and browser coverage add real Java calls. Keep
+    # individual transport/browser limits unchanged; allow collection/setup margin.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -102,7 +103,7 @@ jobs:
         env:
           GH11_PROTOTYPE_JAR: ${{ runner.temp }}/graphhopper-web-11.1.jar
           GH11_BROWSER_ACCEPTANCE: '1'
-        run: python -m pytest -q tests/test_gh11_isolated_app.py -k real_chromium
+        run: python -m pytest -q tests/test_gh11_isolated_app.py tests/test_gh11_crossing_association.py -k real_chromium
 
   container-package:
     runs-on: ubuntu-latest

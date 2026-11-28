@@ -41,9 +41,10 @@ The result binds source, graph, validator, import receipt and inventory identiti
 It always reports routing/navigation/automatic-selection false, mandatory
 avoidance and hazard coverage UNVERIFIED, route traversal UNVERIFIED and production
 migration NO_GO. This is operator-owned observed evidence, not a signed certificate
-or an HTTP input contract. There is no endpoint, policy flag, route mutation,
-production import or network lookup. The mandatory crossing rule still refuses
-before engine work; the existing compiler is deliberately unchanged.
+or an HTTP input contract. The helper itself has no endpoint or policy activation.
+The subsequent explicitly registered exclusion connection is described in
+[Registered crossing preview](REGISTERED_CROSSING_PREVIEW.md). Unregistered or
+unresolved mandatory crossing requests still refuse.
 
 ## Verification and bounds
 
@@ -71,10 +72,9 @@ no physical crossings exist. Source timestamps do not establish current freshnes
 
 ## Remaining original gates
 
-Milestone 4 remains pending. Next is to connect independently established crossing
-associations to registered mandatory edge exclusion and independently validate
-every route/alternative/leg/reroute/cache result. This report alone must not enable
-that rule. General crossing completeness/freshness, camera direction/carriageway
+Milestone 4 remains pending. The subsequent registered exclusion and per-route
+validation connection is recorded in REGISTERED_CROSSING_PREVIEW.md. This report
+alone must not enable the rule. General crossing completeness/freshness, camera direction/carriageway
 association, junctions, general turn/stop legality and real UK/US data remain open.
 Milestone 3 remains PARTIAL; performance, phone acceptance and rollback/deployment
 remain pending. No production or physical-phone result follows from these tests.

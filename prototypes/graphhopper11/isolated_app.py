@@ -23,7 +23,7 @@ from prototypes.graphhopper11.surface_routing import SurfaceContext, identity as
 from prototypes.graphhopper11.surface_policy import SurfaceRefused
 from prototypes.graphhopper11.policy_compiler import compile_policy, normalize_policy, InvalidPolicy, CATEGORIES
 
-SETTINGS_SOURCES = {"normal_integrity_boundary": Path(__file__).resolve().parents[2] / "voyagr/services/routing/integrity_api.py","normal_handler_preview": Path(__file__).resolve().parents[2] / "voyagr/services/routing/gh11_preview.py","surface_policy": Path(__file__).with_name("surface_policy.py"),
+SETTINGS_SOURCES = {"crossing_association": Path(__file__).with_name("crossing_association.py"),"normal_integrity_boundary": Path(__file__).resolve().parents[2] / "voyagr/services/routing/integrity_api.py","normal_handler_preview": Path(__file__).resolve().parents[2] / "voyagr/services/routing/gh11_preview.py","surface_policy": Path(__file__).with_name("surface_policy.py"),
                     "surface_routing": Path(__file__).with_name("surface_routing.py"),"private_cache_adapter": Path(__file__).with_name("private_complete_cache.py"),
                     "private_cache_impl": Path(__file__).resolve().parents[2] / "voyagr/services/routing/private_route_cache.py",
                     "request_bridge": Path(__file__).with_name("app_request_bridge.py"),
@@ -132,6 +132,32 @@ class LocalJavaBridge:
         # Bounded, process-local public fixtures only. Never persisted or shared
         # with production; cache entries retain raw evidence, not trusted verdicts.
         self.cache = {}
+        self._surface_observation = None
+        self._crossing_report = None
+        crossing_cases = [case for case in self.cases.values() if case.get('no_railway_crossings') is True]
+        if crossing_cases:
+            primer = self.registry.get('crossing_inventory_case')
+            if (not isinstance(primer, str) or primer not in self.cases
+                    or self.cases[primer].get('no_railway_crossings') is True
+                    or self.cases[primer].get('no_unpaved') is not True
+                    or any(case.get('no_unpaved') is not True for case in crossing_cases)):
+                raise Refused('crossing_inventory_case_required')
+            self.route(primer)
+            self._crossing_report, _ = self.crossing_evidence(*self._surface_observation)
+
+    def crossing_evidence(self, inventory, count):
+        from prototypes.graphhopper11.crossing_association import associate_inventory
+        try:
+            report = associate_inventory(self, inventory, count)
+            rows = report['crossings']
+            if (not rows or any(row['status'] not in ('MATCHED_SHARED_SOURCE_NODE_AND_OBSERVED_EDGE', 'FOOTPATH_ONLY') for row in rows)):
+                raise SurfaceRefused('crossing_association_unverified')
+            keys = sorted({key for row in rows for key in row['directed_edge_keys']})
+            if not keys:
+                raise SurfaceRefused('crossing_association_empty')
+            return report, keys
+        except SurfaceRefused as error:
+            raise Refused(str(error)) from None
 
     def settings(self, case_id):
         case = self.cases[case_id]
@@ -140,6 +166,7 @@ class LocalJavaBridge:
                 **({"no_tolls": True} if case.get("no_tolls") is True else {}),
                 **({"no_ferries": True} if case.get("no_ferries") is True else {}),
                 **({"no_unpaved": True} if case.get("no_unpaved") is True else {}),
+                **({"no_railway_crossings": True} if case.get("no_railway_crossings") is True else {}),
                 "mandatory_associations": sorted(case.get("blocked_associations", [])),
                 "both_directions": bool(case.get("block_both_directions", False))}
 
@@ -147,11 +174,16 @@ class LocalJavaBridge:
         if self.cases[case_id].get('no_unpaved') is True and self.surface_context is not None:
             try:self.surface_context.verify()
             except SurfaceRefused as error:raise Refused(str(error)) from None
+        if self.cases[case_id].get('no_railway_crossings') is True:
+            self.verify(check_source=True)
+            if self._crossing_report is None:
+                raise Refused('crossing_association_unprimed')
         return compile_policy(selected if selected is not None else {'profile':'car','requirements':[]},
                               registered_no_motorways=self.cases[case_id].get('no_motorways') is True,
                               registered_no_tolls=self.cases[case_id].get('no_tolls') is True,
                               registered_no_ferries=self.cases[case_id].get('no_ferries') is True,
-                              registered_no_unpaved=self.cases[case_id].get('no_unpaved') is True and self.surface_context is not None)
+                              registered_no_unpaved=self.cases[case_id].get('no_unpaved') is True and self.surface_context is not None,
+                              registered_no_railway_crossings=self.cases[case_id].get('no_railway_crossings') is True and self._crossing_report is not None)
 
     def plan_reference(self, case_id, selected=None):
         result = {"schema": 2 if selected is not None else 1, "case_id": case_id,
@@ -273,6 +305,9 @@ class LocalJavaBridge:
             if case.get('no_unpaved') is True:
                 try:case['_source_surface_rules']=self.surface_context.rules()
                 except SurfaceRefused as error:raise Refused(str(error)) from None
+            if case.get('no_railway_crossings') is True:
+                _, crossing_keys = self.crossing_evidence(*self._surface_observation)
+                case['_source_crossing_keys'] = crossing_keys
             fixture["cases"] = [case]
             with tempfile.TemporaryDirectory(prefix="voyagr-gh11-app-") as directory:
                 path = Path(directory) / "request.json"
@@ -282,6 +317,7 @@ class LocalJavaBridge:
             result = self.validate(report, case, selected)
             if case.get('no_unpaved') is True:
                 self._surface_inventory_identity=surface_identity(report['cases'][0]['surface_inventory'])
+                self._surface_observation=(copy.deepcopy(report['cases'][0]['surface_inventory']), report['cases'][0]['surface_graph_edges'])
             if private:
                 evidence_cache.set(cache_key,report)
             elif not force_refresh:
@@ -322,6 +358,12 @@ class LocalJavaBridge:
                 if self._surface_inventory_identity is not None and inventory_identity!=self._surface_inventory_identity:
                     raise SurfaceRefused('surface_inventory_changed')
             except SurfaceRefused as error:raise Refused(str(error)) from None
+        crossing_report = None; crossing_blocks = set()
+        if result.get('no_railway_crossings', False) is not (case.get('no_railway_crossings') is True):
+            raise Refused('crossing_settings_mismatch')
+        if case.get('no_railway_crossings') is True:
+            crossing_report, crossing_keys = self.crossing_evidence(result['surface_inventory'], result['surface_graph_edges'])
+            crossing_blocks = set(crossing_keys)
         if case.get('whole_journey_alternatives') is True:
             search=result.get('alternative_search')
             if (case.get('alternatives') is not True or result.get('alternative_generation')!='bounded_whole_journey_exclusion'
@@ -350,7 +392,7 @@ class LocalJavaBridge:
             sources[source["id"]] = source_keys
         if set(sources) != {s["id"] for s in self.registry.get("associations", [])}:
             raise Refused("association_registry_mismatch")
-        expected = set(surface_blocks)
+        expected = set(surface_blocks) | crossing_blocks
         for name in case.get("blocked_associations", []):
             if name not in sources:
                 raise Refused("association_missing")
@@ -408,6 +450,8 @@ class LocalJavaBridge:
             if surface_inventory is not None:
                 try:row['source_surface_evidence']=self.surface_context.validate_keys(surface_inventory,keys,coords,intervals)
                 except SurfaceRefused as error:raise Refused(str(error)) from None
+            if crossing_report is not None:
+                row['source_crossing_evidence'] = dict(crossing_report, status='BOUNDED_MAPPED_CROSSING_KEYS_EXCLUDED')
             validate_query_traversal(row.get("query_graph_intervals"), coords, intervals)
             identities.add(tuple(keys))
             instructions = row.get("instruction_details")
@@ -453,6 +497,7 @@ class LocalJavaBridge:
                                 **({"ferry_observations": copy.deepcopy(row["ferry_observations"]),
                                     "ferry_data_coverage": "UNVERIFIED"} if case.get("no_ferries") is True else {}),
                                 **({"source_surface_evidence": copy.deepcopy(row["source_surface_evidence"])} if surface_inventory is not None else {}),
+                                **({"source_crossing_evidence": copy.deepcopy(row["source_crossing_evidence"])} if crossing_report is not None else {}),
                                 "query_graph_scope": "current_request_only",
                                 "navigation_allowed": False, "scope": "selected_fixture_graph_checks_only"})
         m = self.manifest
