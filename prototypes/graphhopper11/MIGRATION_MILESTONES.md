@@ -679,3 +679,14 @@ bound. Unregistered or ambiguous mandatory crossing avoidance still refuses.
 General coverage/freshness, legal correctness and Milestones 4–7 remain open;
 Milestone 3 stays PARTIAL. PR #541 remains unmerged. No deployment, VPS operation
 or physical-phone acceptance accompanies this change.
+
+## 28 November: directional camera relation association
+
+[Camera association](CAMERA_ASSOCIATION.md) adds the next bounded Milestone 4
+source-to-native observation path: explicit enforcement roles select a road and
+approach independently of device position, bearing and source way order. Speed
+and red-light relations remain distinct from ordinary signal nodes. Unsupported
+relations and standalone bearings remain unverified, and every camera category
+still refuses mandatory avoidance before engine work. No routing/alert capability
+is activated. Registered exclusions, junction/turn semantics and general coverage
+remain open; Milestone 3 is PARTIAL and production migration stays NO_GO.
