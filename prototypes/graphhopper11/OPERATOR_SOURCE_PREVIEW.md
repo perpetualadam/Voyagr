@@ -112,3 +112,9 @@ explicitly skip. The backend selection and GH11 native CI include this test file
 The next real-data acceptance requires separately approved public local source
 files and registered cases. It must record exact identities and results, preserve
 GH8, and distinguish this small imported graph from the existing UK country graph.
+
+Fresh bounded imports preserve stored source geometry by disabling GH11.1 import
+simplification separately from response simplification. See
+[import geometry preservation](IMPORT_GEOMETRY_PRESERVATION.md) for the confirmed
+shallow-curve regression, source references and fresh-import requirement. This does
+not upgrade existing graphs or establish real-source bypass acceptance.

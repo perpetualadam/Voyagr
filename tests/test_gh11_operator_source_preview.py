@@ -241,3 +241,22 @@ def test_operator_can_observe_unsurfaced_source_without_selecting_unpaved(inputs
     report=operator.prepare_operator_preview(**inputs)
     assert all(row['restore_validated'] for row in report['outcomes'])
     assert report['hazard_coverage']=='UNVERIFIED' and not report['navigation_allowed']
+
+
+@native
+def test_operator_curved_source_preserves_geometry_through_import_and_restore(inputs):
+    import xml.etree.ElementTree as ET
+    tree = ET.fromstring(RAW)
+    ET.SubElement(tree, 'node', id='301', lat='0.000001', lon='0.005')
+    tree.find('./way[@id="10"]').insert(1, ET.Element('nd', ref='301'))
+    tree[:] = sorted(tree, key=lambda e: ({'node': 0, 'way': 1, 'relation': 2}[e.tag], int(e.get('id'))))
+    raw = ET.tostring(tree)
+    inputs['source_path'].write_bytes(raw)
+    inputs['source_sha256'] = sha(raw)
+    report = operator.prepare_operator_preview(**inputs)
+    assert report['status'] == 'PASS_LOCAL_SOURCE_ACCEPTANCE'
+    assert report['outcomes'][0]['candidate_count'] == 1
+    assert report['outcomes'][0]['restore_validated']
+    assert inputs['source_path'].read_bytes() == raw
+    assert not report['navigation_allowed']
+    assert report['production_migration'] == 'NO_GO'
