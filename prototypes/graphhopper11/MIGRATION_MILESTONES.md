@@ -702,3 +702,18 @@ bounded refusal does not establish global impossibility. This advances the exist
 Milestone 4 enforcement item, without adding a new milestone. Milestone 3 remains
 PARTIAL; general coverage, legal correctness and later performance/phone/rollback
 gates remain open. PR #541 stays unmerged and production migration stays NO_GO.
+
+## 29 November: ordinary traffic-signal registered preview
+
+PR #541 merged as `ce7f4b5d` after seven pre-merge checks passed; its post-merge
+main CI passed. No deployment accompanied the merge. Earlier entries describing
+that PR as unmerged are historical checkpoints.
+
+[Registered signal preview](REGISTERED_SIGNAL_PREVIEW.md) addresses the next
+existing Milestone 4 enforcement gap: ordinary mapped traffic signals, independent
+of speed/red-light cameras. Explicitly registered fresh source/inventory proof,
+request-local paired-direction exclusions and independent native/Python checks
+apply to every returned alternative and complete leg. Ambiguous or unsupported
+contexts still refuse. This is bounded preview functionality, not completion of
+general hazard coverage or Milestone 3. Navigation remains disabled and later
+performance, physical-phone and rollback gates stay open.

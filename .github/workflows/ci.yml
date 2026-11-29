@@ -116,6 +116,7 @@ jobs:
           tests/test_windows_evidence_metadata.py
           tests/test_phase11c_acceptance_tools.py
           tests/test_railway_crossing_overlays.py
+          tests/test_gh11_signal_preview.py
           tests/test_gh11_camera_preview.py
           tests/test_gh11_camera_association.py
           tests/test_gh11_crossing_association.py

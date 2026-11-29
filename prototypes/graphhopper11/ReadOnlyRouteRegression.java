@@ -794,6 +794,22 @@ public class ReadOnlyRouteRegression {
                 blocked.addAll(cameraKeys);
                 result.put("blocked_edge_keys",new ArrayList<>(new TreeSet<>(blocked)));
             }
+            boolean noTrafficLights=test.path("no_traffic_lights").asBoolean(false);
+            require(!test.has("no_traffic_lights") || test.get("no_traffic_lights").isBoolean(),"invalid signal flag");
+            result.put("no_traffic_lights",noTrafficLights);
+            if(noTrafficLights) {
+                var keys=test.path("_source_signal_keys");
+                require(noUnpaved && keys.isArray() && !keys.isEmpty() && keys.size()<=1024,"signal source keys required");
+                Set<Integer> signalKeys=new TreeSet<>();
+                for(var key:keys) {
+                    require(key.isIntegralNumber() && key.canConvertToInt() && key.intValue()>=0
+                        && key.intValue()<2*hopper.getBaseGraph().getEdges(),"invalid signal key");
+                    require(signalKeys.add(key.intValue()),"duplicate signal key");
+                }
+                for(int key:signalKeys)require(signalKeys.contains(key^1),"signal direction pair required");
+                blocked.addAll(signalKeys);
+                result.put("blocked_edge_keys",new ArrayList<>(new TreeSet<>(blocked)));
+            }
             result.put("no_ferries",noFerries);
             result.put("no_tolls",noTolls);
             result.put("no_motorways",noMotorways);
