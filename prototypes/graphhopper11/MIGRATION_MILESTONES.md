@@ -657,3 +657,48 @@ The legacy assessor cannot override native negative preview permissions. This
 closes the real-handler connection gap within registered fixtures, subject to
 its recorded test results; it does not close general coverage or enable navigation.
 Milestone 3 remains PARTIAL and Milestones 4–7 remain open. Production is unchanged.
+
+## 28 November: merge checkpoint and first crossing-association slice
+
+PR #540 merged into main at `9c845ec7` after its eight checks passed. No deployment
+or production activation accompanied the merge. The next existing Milestone 4
+item now has [bounded crossing source/inventory association](CROSSING_ASSOCIATION.md):
+shared source-node topology, observed exact imported-edge geometry, separate
+parallel/bridge/footpath controls, bound fresh inventory and stale graph/source
+refusal. It grants no routing authority; mandatory crossing avoidance still refuses.
+Registered exclusion/traversal integration and general coverage remain open.
+Milestone 3 is PARTIAL; Milestones 4–7 are not closed by this supporting evidence.
+
+## 28 November: registered crossing exclusions and independent traversal checks
+
+[Registered crossing preview](REGISTERED_CROSSING_PREVIEW.md) connects the bounded
+source/inventory proof to explicit operator registration, request-local native edge
+exclusion and independent native/Python validation of every candidate and complete
+leg. Cache evidence, restored settings, reroutes and negative permissions remain
+bound. Unregistered or ambiguous mandatory crossing avoidance still refuses.
+General coverage/freshness, legal correctness and Milestones 4–7 remain open;
+Milestone 3 stays PARTIAL. PR #541 remains unmerged. No deployment, VPS operation
+or physical-phone acceptance accompanies this change.
+
+## 28 November: directional camera relation association
+
+[Camera association](CAMERA_ASSOCIATION.md) adds the next bounded Milestone 4
+source-to-native observation path: explicit enforcement roles select a road and
+approach independently of device position, bearing and source way order. Speed
+and red-light relations remain distinct from ordinary signal nodes. Unsupported
+relations and standalone bearings remain unverified, and every camera category
+still refuses mandatory avoidance before engine work. No routing/alert capability
+is activated. Registered exclusions, junction/turn semantics and general coverage
+remain open; Milestone 3 is PARTIAL and production migration stays NO_GO.
+
+## 28 November: registered directional camera exclusions
+
+[Registered camera preview](REGISTERED_CAMERA_PREVIEW.md) connects explicit
+speed/red-light relation evidence to request-local directed exclusions and
+independent validation of every returned alternative and complete leg. Opposite
+directions remain independent; crossing exclusions compose without erasing camera
+rules. Ordinary signals stay separate. Partial journeys may take compliant detours;
+bounded refusal does not establish global impossibility. This advances the existing
+Milestone 4 enforcement item, without adding a new milestone. Milestone 3 remains
+PARTIAL; general coverage, legal correctness and later performance/phone/rollback
+gates remain open. PR #541 stays unmerged and production migration stays NO_GO.

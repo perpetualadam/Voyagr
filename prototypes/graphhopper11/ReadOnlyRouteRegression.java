@@ -760,6 +760,40 @@ public class ReadOnlyRouteRegression {
                 result.put("surface_allowed_way_ids",new ArrayList<>(pavedWays));
                 result.put("blocked_edge_keys",new ArrayList<>(new TreeSet<>(blocked)));
             }
+            boolean noCrossings=test.path("no_railway_crossings").asBoolean(false);
+            require(!test.has("no_railway_crossings") || test.get("no_railway_crossings").isBoolean(),"invalid crossing flag");
+            result.put("no_railway_crossings",noCrossings);
+            if(noCrossings) {
+                var keys=test.path("_source_crossing_keys");
+                require(noUnpaved && keys.isArray() && !keys.isEmpty() && keys.size()<=1024,"crossing source keys required");
+                Set<Integer> crossingKeys=new TreeSet<>();
+                for(var key:keys) {
+                    require(key.isIntegralNumber() && key.canConvertToInt() && key.intValue()>=0
+                        && key.intValue()<2*hopper.getBaseGraph().getEdges(),"invalid crossing key");
+                    require(crossingKeys.add(key.intValue()),"duplicate crossing key");
+                }
+                for(int key:crossingKeys)require(crossingKeys.contains(key^1),"crossing directions incomplete");
+                blocked.addAll(crossingKeys);
+                result.put("blocked_edge_keys",new ArrayList<>(new TreeSet<>(blocked)));
+            }
+            boolean noSpeedCameras=test.path("no_speed_cameras").asBoolean(false);
+            boolean noRedLightCameras=test.path("no_red_light_cameras").asBoolean(false);
+            for(String flag:List.of("no_speed_cameras","no_red_light_cameras"))
+                require(!test.has(flag) || test.get(flag).isBoolean(),"invalid camera flag");
+            result.put("no_speed_cameras",noSpeedCameras);
+            result.put("no_red_light_cameras",noRedLightCameras);
+            if(noSpeedCameras || noRedLightCameras) {
+                var keys=test.path("_source_camera_keys");
+                require(noUnpaved && keys.isArray() && !keys.isEmpty() && keys.size()<=1024,"camera source keys required");
+                Set<Integer> cameraKeys=new TreeSet<>();
+                for(var key:keys) {
+                    require(key.isIntegralNumber() && key.canConvertToInt() && key.intValue()>=0
+                        && key.intValue()<2*hopper.getBaseGraph().getEdges(),"invalid camera key");
+                    require(cameraKeys.add(key.intValue()),"duplicate camera key");
+                }
+                blocked.addAll(cameraKeys);
+                result.put("blocked_edge_keys",new ArrayList<>(new TreeSet<>(blocked)));
+            }
             result.put("no_ferries",noFerries);
             result.put("no_tolls",noTolls);
             result.put("no_motorways",noMotorways);
