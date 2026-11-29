@@ -31,7 +31,7 @@ def source_signals(snapshot):
         if not signal_like:
             continue
         node_id = _id(node.get('id'))
-        parents = {wid: w for wid, w in ways.items() if node_id in w['refs'] and 'highway' in w['tags']}
+        parents = {wid: w for wid, w in ways.items() if node_id in w['refs'] and any('highway' in key.split(':') for key in w['tags'])}
         reason = None
         if tags.get('highway') != 'traffic_signals' or any(
                 key == 'direction' or ':' in key or key in ('traffic_signals', 'enforcement', 'junction')
@@ -39,7 +39,7 @@ def source_signals(snapshot):
             reason = 'signal_direction_or_classification_unsupported'
         elif _grade_context(tags) or any(_grade_context(w['tags']) or any('conditional' in k.split(':') for k in w['tags']) for w in parents.values()):
             reason = 'signal_grade_or_conditional_context'
-        elif not parents or any(w['tags']['highway'] not in ROAD_TYPES or 'junction' in w['tags'] for w in parents.values()):
+        elif not parents or any(w['tags'].get('highway') not in ROAD_TYPES or 'junction' in w['tags'] for w in parents.values()):
             reason = 'signal_supported_road_membership_required'
         elif any(any((m.get('type') == 'node' and m.get('ref') == str(node_id))
                 or (m.get('type') == 'way' and m.get('ref') in {str(wid) for wid in parents})

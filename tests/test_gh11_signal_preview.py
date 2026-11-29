@@ -415,3 +415,12 @@ def test_missing_one_junction_membership_refuses_the_entire_proof(junction_previ
     monkeypatch.setattr(context,'inventory',missing)
     inventory,count=bridge._surface_observation
     with pytest.raises(source.SurfaceRefused):signals.associate_inventory(bridge,inventory,count)
+
+
+@pytest.mark.parametrize('key',['highway:conditional','proposed:highway','disused:highway'])
+def test_namespaced_only_junction_arm_cannot_be_silently_omitted(tmp_path,key):
+    tree=ET.fromstring(junction_source('junction'))
+    arm=tree.find('./way[@id="20"]');arm.find('./tag[@k="highway"]').set('k',key)
+    row=signals.source_signals(snapshot(tmp_path,ET.tostring(tree)))[0]
+    assert row['road_way_ids']==[10,19,20]
+    assert row['status']=='UNVERIFIED'
