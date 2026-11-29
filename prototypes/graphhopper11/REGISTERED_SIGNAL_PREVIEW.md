@@ -8,7 +8,9 @@ edges; it does not know whether a signal is red, green, operational or present t
 
 ## Supported bounded contract
 
-An operator case explicitly sets `no_traffic_lights: true` and `no_unpaved: true`.
+An operator case explicitly sets `no_traffic_lights: true` with `observe_source:
+true` or `no_unpaved: true`. Observation alone does not select surface avoidance;
+see [independent source observation](INDEPENDENT_SOURCE_OBSERVATION.md).
 The registry names a separate `signal_inventory_case` with no signal, camera or
 crossing exclusions. That fixed public probe retains complete independently
 validated native inventory from an observed fresh import. Current graph/source,

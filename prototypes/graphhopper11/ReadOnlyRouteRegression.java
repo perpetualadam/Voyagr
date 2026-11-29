@@ -741,23 +741,27 @@ public class ReadOnlyRouteRegression {
             require(!test.has("no_ferries") || test.get("no_ferries").isBoolean(),"invalid ferry flag");
             boolean noUnpaved=test.path("no_unpaved").asBoolean(false);
             require(!test.has("no_unpaved") || test.get("no_unpaved").isBoolean(),"invalid surface flag");
+            require(!test.has("observe_source") || test.get("observe_source").isBoolean(),"invalid source observation flag");
+            boolean observeSource=noUnpaved || test.path("observe_source").asBoolean(false);
+            result.put("observe_source",observeSource);
             Set<Integer> pavedWays=null;
             result.put("no_unpaved",noUnpaved);
-            if(noUnpaved) {
+            if(observeSource) {
                 var rules=test.path("_source_surface_rules");var allowed=rules.path("allowed_way_ids");
                 require(allowed.isArray() && allowed.size()<=64,"source surface rules required");
-                pavedWays=new TreeSet<>();
+                Set<Integer> sourcePavedWays=new TreeSet<>();
                 for(var value:allowed) {
                     require(value.isIntegralNumber() && value.canConvertToInt() && value.intValue()>0,"invalid source way identity");
-                    require(pavedWays.add(value.intValue()),"duplicate source way identity");
+                    require(sourcePavedWays.add(value.intValue()),"duplicate source way identity");
                 }
+                if(noUnpaved)pavedWays=sourcePavedWays;
                 var inventory=surfaceInventory(hopper);
-                for(var edge:inventory)if(!pavedWays.contains(((Number)edge.get("osm_way_id")).intValue())) {
+                for(var edge:inventory)if(noUnpaved && !sourcePavedWays.contains(((Number)edge.get("osm_way_id")).intValue())) {
                     int key=((Number)edge.get("edge_key")).intValue();blocked.add(key);blocked.add(key^1);
                 }
                 result.put("surface_inventory",inventory);
                 result.put("surface_graph_edges",hopper.getBaseGraph().getEdges());
-                result.put("surface_allowed_way_ids",new ArrayList<>(pavedWays));
+                result.put("surface_allowed_way_ids",new ArrayList<>(sourcePavedWays));
                 result.put("blocked_edge_keys",new ArrayList<>(new TreeSet<>(blocked)));
             }
             boolean noCrossings=test.path("no_railway_crossings").asBoolean(false);
@@ -765,7 +769,7 @@ public class ReadOnlyRouteRegression {
             result.put("no_railway_crossings",noCrossings);
             if(noCrossings) {
                 var keys=test.path("_source_crossing_keys");
-                require(noUnpaved && keys.isArray() && !keys.isEmpty() && keys.size()<=1024,"crossing source keys required");
+                require(observeSource && keys.isArray() && !keys.isEmpty() && keys.size()<=1024,"crossing source keys required");
                 Set<Integer> crossingKeys=new TreeSet<>();
                 for(var key:keys) {
                     require(key.isIntegralNumber() && key.canConvertToInt() && key.intValue()>=0
@@ -784,7 +788,7 @@ public class ReadOnlyRouteRegression {
             result.put("no_red_light_cameras",noRedLightCameras);
             if(noSpeedCameras || noRedLightCameras) {
                 var keys=test.path("_source_camera_keys");
-                require(noUnpaved && keys.isArray() && !keys.isEmpty() && keys.size()<=1024,"camera source keys required");
+                require(observeSource && keys.isArray() && !keys.isEmpty() && keys.size()<=1024,"camera source keys required");
                 Set<Integer> cameraKeys=new TreeSet<>();
                 for(var key:keys) {
                     require(key.isIntegralNumber() && key.canConvertToInt() && key.intValue()>=0
@@ -799,7 +803,7 @@ public class ReadOnlyRouteRegression {
             result.put("no_traffic_lights",noTrafficLights);
             if(noTrafficLights) {
                 var keys=test.path("_source_signal_keys");
-                require(noUnpaved && keys.isArray() && !keys.isEmpty() && keys.size()<=1024,"signal source keys required");
+                require(observeSource && keys.isArray() && !keys.isEmpty() && keys.size()<=1024,"signal source keys required");
                 Set<Integer> signalKeys=new TreeSet<>();
                 for(var key:keys) {
                     require(key.isIntegralNumber() && key.canConvertToInt() && key.intValue()>=0

@@ -159,7 +159,9 @@ class SurfaceContext:
         self.verify()
         return observed,blocked,identity(rows)
 
-    def validate_keys(self,inventory,keys,coords,intervals):
+    def validate_keys(self,inventory,keys,coords,intervals,*,require_paved=True):
+        if type(require_paved) is not bool:
+            raise surface.SurfaceRefused('surface_selection_contract')
         self.verify()
         for first,last,key in intervals:
             edge=inventory.get(key&~1)
@@ -171,6 +173,14 @@ class SurfaceContext:
             edge=inventory.get(key&~1)
             if edge is None:raise surface.SurfaceRefused('surface_traversal_unverified')
             rows.append({'edge_key':key,'osm_way_id':edge['osm_way_id'],'surface':edge['surface']})
+        if not require_paved:
+            self.verify()
+            return {'status':'MATCHED_EXACT_QUANTIZED_SOURCE_POLYLINE',
+                'source_version':self.snapshot.source_version, 'graph_version':self.graph_version,
+                'validator_version':self.snapshot.validator_version,'observations_identity':identity(rows),
+                'surface_exclusion':'NOT_SELECTED','paving_verification':'UNVERIFIED',
+                'surface_coverage':'UNVERIFIED','navigation_allowed':False,
+                'import_receipt_identity':identity(dict(self.receipt))}
         result=surface.validate_observed_surfaces(self.snapshot,rows,
             source_version=self.snapshot.source_version,graph_version=self.graph_version,expected_graph_version=self.graph_version)
         self.verify()

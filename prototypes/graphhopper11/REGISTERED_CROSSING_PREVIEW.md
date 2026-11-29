@@ -4,10 +4,11 @@ This extends PR #541's bounded association work. Application defaults and produc
 configuration stay unchanged. General coverage, legal correctness and physical
 barrier state remain unverified; navigation and automatic selection stay disabled.
 
-A case must explicitly set `no_railway_crossings: true` and `no_unpaved: true`.
-The registry must name a separate `crossing_inventory_case`, an existing no-unpaved
-case without crossing exclusion. This retains the bounded observed-import and
-source/inventory proof path, including its additional paving restriction. Missing,
+A case explicitly sets `no_railway_crossings: true` and source observation through
+`observe_source: true` or `no_unpaved: true`. Only the latter excludes surfaces.
+The registry must name a separate `crossing_inventory_case`, an existing source-observing
+case without hazard exclusions. This retains the bounded observed-import and
+source/inventory proof path, with paving restrictions only when explicitly selected. Missing,
 cyclic or invalid registration refuses before engine work.
 
 An opted-in bridge performs the fixed public inventory probe during construction,
