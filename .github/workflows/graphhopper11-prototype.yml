@@ -12,6 +12,8 @@ on:
       - 'tests/test_gh11_integration_boundary.py'
       - 'tests/test_gh11_isolated_app.py'
       - 'tests/test_gh11_policy_compiler.py'
+      - 'tests/test_gh11_operator_source_preview.py'
+      - 'tests/test_gh11_signal_preview.py'
       - 'tests/test_gh11_camera_preview.py'
       - 'tests/test_gh11_camera_association.py'
       - 'tests/test_gh11_crossing_association.py'
@@ -63,10 +65,10 @@ jobs:
   synthetic:
     # Playwright 1.56.1 supports Ubuntu 24.04; latest may advance beyond it.
     runs-on: ubuntu-24.04
-    # Previous exact-head native/browser acceptance took 16m48s. Crossing
-    # exclusion, stop/reroute and browser coverage add real Java calls. Keep
-    # individual transport/browser limits unchanged; allow collection/setup margin.
-    timeout-minutes: 25
+    # PR #541's exact-head native/browser job took 21m25s. Signal coverage
+    # adds 37 checks and another real-browser scenario with actual Java calls.
+    # Keep individual transport/browser limits unchanged; allow setup/run margin.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -92,7 +94,7 @@ jobs:
           GH11_PROTOTYPE_JAR: ${{ runner.temp }}/graphhopper-web-11.1.jar
         run: |
           python -m pip install pytest "Flask>=3.1.2,<4"
-          python -m pytest -q tests/test_gh11_prototype.py tests/test_gh11_import_provenance.py tests/test_gh11_observed_graph_audits.py tests/test_gh11_stored_membership.py tests/test_gh11_integration_boundary.py tests/test_gh11_isolated_app.py tests/test_gh11_container_package.py tests/test_gh11_policy_compiler.py tests/test_gh11_surface_policy.py tests/test_gh11_camera_preview.py tests/test_gh11_camera_association.py tests/test_gh11_crossing_association.py tests/test_gh11_app_settings_adapter.py tests/test_gh11_app_request_bridge.py tests/test_gh11_private_complete_cache.py
+          python -m pytest -q tests/test_gh11_operator_source_preview.py tests/test_gh11_prototype.py tests/test_gh11_import_provenance.py tests/test_gh11_observed_graph_audits.py tests/test_gh11_stored_membership.py tests/test_gh11_integration_boundary.py tests/test_gh11_isolated_app.py tests/test_gh11_container_package.py tests/test_gh11_policy_compiler.py tests/test_gh11_surface_policy.py tests/test_gh11_signal_preview.py tests/test_gh11_camera_preview.py tests/test_gh11_camera_association.py tests/test_gh11_crossing_association.py tests/test_gh11_app_settings_adapter.py tests/test_gh11_app_request_bridge.py tests/test_gh11_private_complete_cache.py
 
       - name: Install isolated browser test dependencies
         run: |
@@ -105,7 +107,7 @@ jobs:
         env:
           GH11_PROTOTYPE_JAR: ${{ runner.temp }}/graphhopper-web-11.1.jar
           GH11_BROWSER_ACCEPTANCE: '1'
-        run: python -m pytest -q tests/test_gh11_isolated_app.py tests/test_gh11_crossing_association.py tests/test_gh11_camera_preview.py -k real_chromium
+        run: python -m pytest -q tests/test_gh11_isolated_app.py tests/test_gh11_crossing_association.py tests/test_gh11_signal_preview.py tests/test_gh11_camera_preview.py -k real_chromium
 
   container-package:
     runs-on: ubuntu-latest

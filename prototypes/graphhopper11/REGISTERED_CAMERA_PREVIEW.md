@@ -21,8 +21,9 @@ General source coverage and freshness remain UNVERIFIED.
 
 Only this registered path compiles the corresponding selected camera rules.
 The standalone association helper remains non-authoritative. Ordinary signals do
-not become cameras; mandatory ordinary-signal and other-camera avoidance still
-refuse when unsupported. Existing warning settings and production warning code are
+not become cameras; mandatory ordinary-signal avoidance requires its separate
+[registered signal proof](REGISTERED_SIGNAL_PREVIEW.md), while unsupported
+ordinary-signal and other-camera avoidance still refuse. Existing warning settings and production warning code are
 untouched.
 
 ## Enforcement and independent validation

@@ -23,7 +23,7 @@ from prototypes.graphhopper11.surface_routing import SurfaceContext, identity as
 from prototypes.graphhopper11.surface_policy import SurfaceRefused
 from prototypes.graphhopper11.policy_compiler import compile_policy, normalize_policy, InvalidPolicy, CATEGORIES
 
-SETTINGS_SOURCES = {"camera_association": Path(__file__).with_name("camera_association.py"),"crossing_association": Path(__file__).with_name("crossing_association.py"),"normal_integrity_boundary": Path(__file__).resolve().parents[2] / "voyagr/services/routing/integrity_api.py","normal_handler_preview": Path(__file__).resolve().parents[2] / "voyagr/services/routing/gh11_preview.py","surface_policy": Path(__file__).with_name("surface_policy.py"),
+SETTINGS_SOURCES = {"signal_association": Path(__file__).with_name("signal_association.py"),"camera_association": Path(__file__).with_name("camera_association.py"),"crossing_association": Path(__file__).with_name("crossing_association.py"),"normal_integrity_boundary": Path(__file__).resolve().parents[2] / "voyagr/services/routing/integrity_api.py","normal_handler_preview": Path(__file__).resolve().parents[2] / "voyagr/services/routing/gh11_preview.py","surface_policy": Path(__file__).with_name("surface_policy.py"),
                     "surface_routing": Path(__file__).with_name("surface_routing.py"),"private_cache_adapter": Path(__file__).with_name("private_complete_cache.py"),
                     "private_cache_impl": Path(__file__).resolve().parents[2] / "voyagr/services/routing/private_route_cache.py",
                     "request_bridge": Path(__file__).with_name("app_request_bridge.py"),
@@ -134,6 +134,7 @@ class LocalJavaBridge:
         self.cache = {}
         self._surface_observation = None
         self._crossing_report = None
+        self._signal_report = None
         self._camera_report = None
         crossing_cases = [case for case in self.cases.values() if case.get('no_railway_crossings') is True]
         if crossing_cases:
@@ -141,6 +142,7 @@ class LocalJavaBridge:
             if (not isinstance(primer, str) or primer not in self.cases
                     or self.cases[primer].get('no_railway_crossings') is True
                     or self.camera_categories(self.cases[primer])
+                    or self.cases[primer].get('no_traffic_lights') is True
                     or self.cases[primer].get('no_unpaved') is not True
                     or any(case.get('no_unpaved') is not True for case in crossing_cases)):
                 raise Refused('crossing_inventory_case_required')
@@ -153,12 +155,40 @@ class LocalJavaBridge:
             if (not isinstance(primer, str) or primer not in self.cases
                     or self.camera_categories(self.cases[primer])
                     or self.cases[primer].get('no_railway_crossings') is True
+                    or self.cases[primer].get('no_traffic_lights') is True
                     or self.cases[primer].get('no_unpaved') is not True
                     or any(case.get('no_unpaved') is not True for case in camera_cases)):
                 raise Refused('camera_inventory_case_required')
             self.route(primer)
             for case in camera_cases:
                 self._camera_report, _ = self.camera_evidence(*self._surface_observation, self.camera_categories(case))
+
+        signal_cases = [case for case in self.cases.values() if case.get('no_traffic_lights') is True]
+        if signal_cases:
+            primer = self.registry.get('signal_inventory_case')
+            if (not isinstance(primer, str) or primer not in self.cases
+                    or self.camera_categories(self.cases[primer])
+                    or self.cases[primer].get('no_railway_crossings') is True
+                    or self.cases[primer].get('no_traffic_lights') is True
+                    or self.cases[primer].get('no_unpaved') is not True
+                    or any(case.get('no_unpaved') is not True for case in signal_cases)):
+                raise Refused('signal_inventory_case_required')
+            self.route(primer)
+            self._signal_report, _ = self.signal_evidence(*self._surface_observation)
+
+    def signal_evidence(self, inventory, count):
+        from prototypes.graphhopper11.signal_association import associate_inventory
+        try:
+            report = associate_inventory(self, inventory, count)
+            rows = report['signals']
+            if not rows or any(row['status'] != 'MATCHED_SOURCE_SIGNAL_AND_OBSERVED_EDGE' for row in rows):
+                raise SurfaceRefused('signal_association_unverified')
+            keys = sorted({key for row in rows for key in row['directed_edge_keys']})
+            if not keys:
+                raise SurfaceRefused('signal_association_empty')
+            return report, keys
+        except SurfaceRefused as error:
+            raise Refused(str(error)) from None
 
     @staticmethod
     def camera_categories(case):
@@ -205,6 +235,7 @@ class LocalJavaBridge:
                 **({"no_railway_crossings": True} if case.get("no_railway_crossings") is True else {}),
                 **({"no_speed_cameras": True} if case.get("no_speed_cameras") is True else {}),
                 **({"no_red_light_cameras": True} if case.get("no_red_light_cameras") is True else {}),
+                **({"no_traffic_lights": True} if case.get("no_traffic_lights") is True else {}),
                 "mandatory_associations": sorted(case.get("blocked_associations", [])),
                 "both_directions": bool(case.get("block_both_directions", False))}
 
@@ -220,6 +251,10 @@ class LocalJavaBridge:
             self.verify(check_source=True)
             if self._camera_report is None:
                 raise Refused('camera_association_unprimed')
+        if self.cases[case_id].get('no_traffic_lights') is True:
+            self.verify(check_source=True)
+            if self._signal_report is None:
+                raise Refused('signal_association_unprimed')
         return compile_policy(selected if selected is not None else {'profile':'car','requirements':[]},
                               registered_no_motorways=self.cases[case_id].get('no_motorways') is True,
                               registered_no_tolls=self.cases[case_id].get('no_tolls') is True,
@@ -227,7 +262,8 @@ class LocalJavaBridge:
                               registered_no_unpaved=self.cases[case_id].get('no_unpaved') is True and self.surface_context is not None,
                               registered_no_railway_crossings=self.cases[case_id].get('no_railway_crossings') is True and self._crossing_report is not None,
                               registered_no_speed_cameras=self.cases[case_id].get('no_speed_cameras') is True and self._camera_report is not None,
-                              registered_no_red_light_cameras=self.cases[case_id].get('no_red_light_cameras') is True and self._camera_report is not None)
+                              registered_no_red_light_cameras=self.cases[case_id].get('no_red_light_cameras') is True and self._camera_report is not None,
+                              registered_no_traffic_lights=self.cases[case_id].get('no_traffic_lights') is True and self._signal_report is not None)
 
     def plan_reference(self, case_id, selected=None):
         result = {"schema": 2 if selected is not None else 1, "case_id": case_id,
@@ -355,6 +391,9 @@ class LocalJavaBridge:
             if self.camera_categories(case):
                 _, camera_keys = self.camera_evidence(*self._surface_observation, self.camera_categories(case))
                 case['_source_camera_keys'] = camera_keys
+            if case.get('no_traffic_lights') is True:
+                _, signal_keys = self.signal_evidence(*self._surface_observation)
+                case['_source_signal_keys'] = signal_keys
             fixture["cases"] = [case]
             with tempfile.TemporaryDirectory(prefix="voyagr-gh11-app-") as directory:
                 path = Path(directory) / "request.json"
@@ -418,6 +457,12 @@ class LocalJavaBridge:
         if self.camera_categories(case):
             camera_report, camera_keys = self.camera_evidence(result['surface_inventory'], result['surface_graph_edges'], self.camera_categories(case))
             camera_blocks = set(camera_keys)
+        signal_report = None; signal_blocks = set()
+        if result.get('no_traffic_lights', False) is not (case.get('no_traffic_lights') is True):
+            raise Refused('signal_settings_mismatch')
+        if case.get('no_traffic_lights') is True:
+            signal_report, signal_keys = self.signal_evidence(result['surface_inventory'], result['surface_graph_edges'])
+            signal_blocks = set(signal_keys)
         if case.get('whole_journey_alternatives') is True:
             search=result.get('alternative_search')
             if (case.get('alternatives') is not True or result.get('alternative_generation')!='bounded_whole_journey_exclusion'
@@ -446,7 +491,7 @@ class LocalJavaBridge:
             sources[source["id"]] = source_keys
         if set(sources) != {s["id"] for s in self.registry.get("associations", [])}:
             raise Refused("association_registry_mismatch")
-        expected = set(surface_blocks) | crossing_blocks | camera_blocks
+        expected = set(surface_blocks) | crossing_blocks | camera_blocks | signal_blocks
         for name in case.get("blocked_associations", []):
             if name not in sources:
                 raise Refused("association_missing")
@@ -508,6 +553,8 @@ class LocalJavaBridge:
                 row['source_crossing_evidence'] = dict(crossing_report, status='BOUNDED_MAPPED_CROSSING_KEYS_EXCLUDED')
             if camera_report is not None:
                 row['source_camera_evidence'] = dict(camera_report, status='BOUNDED_MAPPED_CAMERA_KEYS_EXCLUDED')
+            if signal_report is not None:
+                row['source_signal_evidence'] = dict(signal_report, status='BOUNDED_MAPPED_SIGNAL_KEYS_EXCLUDED')
             validate_query_traversal(row.get("query_graph_intervals"), coords, intervals)
             identities.add(tuple(keys))
             instructions = row.get("instruction_details")
@@ -555,6 +602,7 @@ class LocalJavaBridge:
                                 **({"source_surface_evidence": copy.deepcopy(row["source_surface_evidence"])} if surface_inventory is not None else {}),
                                 **({"source_crossing_evidence": copy.deepcopy(row["source_crossing_evidence"])} if crossing_report is not None else {}),
                                 **({"source_camera_evidence": copy.deepcopy(row["source_camera_evidence"])} if camera_report is not None else {}),
+                                **({"source_signal_evidence": copy.deepcopy(row["source_signal_evidence"])} if signal_report is not None else {}),
                                 "query_graph_scope": "current_request_only",
                                 "navigation_allowed": False, "scope": "selected_fixture_graph_checks_only"})
         m = self.manifest

@@ -702,3 +702,41 @@ bounded refusal does not establish global impossibility. This advances the exist
 Milestone 4 enforcement item, without adding a new milestone. Milestone 3 remains
 PARTIAL; general coverage, legal correctness and later performance/phone/rollback
 gates remain open. PR #541 stays unmerged and production migration stays NO_GO.
+
+## 29 November: ordinary traffic-signal registered preview
+
+PR #541 merged as `ce7f4b5d` after seven pre-merge checks passed; its post-merge
+main CI passed. No deployment accompanied the merge. Earlier entries describing
+that PR as unmerged are historical checkpoints.
+
+[Registered signal preview](REGISTERED_SIGNAL_PREVIEW.md) addresses the next
+existing Milestone 4 enforcement gap: ordinary mapped traffic signals, independent
+of speed/red-light cameras. Explicitly registered fresh source/inventory proof,
+request-local paired-direction exclusions and independent native/Python checks
+apply to every returned alternative and complete leg. Ambiguous or unsupported
+contexts still refuse. This is bounded preview functionality, not completion of
+general hazard coverage or Milestone 3. Navigation remains disabled and later
+performance, physical-phone and rollback gates stay open.
+
+## 29 November: signal nodes shared by split roads and junctions
+
+The next existing Milestone 4 junction case extends the registered signal preview
+to every supported source road explicitly sharing a signal node. Every observed
+arm must match; all corresponding directed edges are excluded in both directions.
+A missing or unsupported arm prevents partial proof. Nearby roads and colocated
+bridges remain separate. This conservative topology treatment does not prove the
+physical signal's controlled movements, legal turns, complete coverage or live
+state. PR #542 remains unmerged; navigation stays disabled and production is
+unchanged. No new milestone or general coverage completion is claimed.
+
+## 29 November: operator source-to-preview preparation
+
+[Operator source preview](OPERATOR_SOURCE_PREVIEW.md) adds a concrete local intake
+for checksum-pinned operator XML, registered cases and complete acceptance requests.
+It creates a separate observed GH11 import and bound private manifest/report,
+validates routes and restoration, and publishes a hashed readiness marker last.
+This makes the existing bounded pipeline usable without embedding operator data
+in tests. It does not adopt the existing UK PBF graph or allow arbitrary live
+journeys. Actual approved public-source acceptance remains unperformed; general
+coverage, country scale and Milestones 3–7 remain open. No VPS execution,
+service start, production deployment or migration accompanies this command.
