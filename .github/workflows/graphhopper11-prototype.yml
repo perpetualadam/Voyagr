@@ -64,10 +64,10 @@ jobs:
   synthetic:
     # Playwright 1.56.1 supports Ubuntu 24.04; latest may advance beyond it.
     runs-on: ubuntu-24.04
-    # Previous exact-head native/browser acceptance took 16m48s. Crossing
-    # exclusion, stop/reroute and browser coverage add real Java calls. Keep
-    # individual transport/browser limits unchanged; allow collection/setup margin.
-    timeout-minutes: 25
+    # PR #541's exact-head native/browser job took 21m25s. Signal coverage
+    # adds 37 checks and another real-browser scenario with actual Java calls.
+    # Keep individual transport/browser limits unchanged; allow setup/run margin.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
