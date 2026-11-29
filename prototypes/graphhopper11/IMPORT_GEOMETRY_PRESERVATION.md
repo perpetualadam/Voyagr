@@ -40,6 +40,13 @@ unpaved avoidance. Removing the retained vertex from native inventory still refu
 Operator-file acceptance separately tests a shallow curve through import and saved
 plan restoration. These tests use synthetic source, not copies of the real UK data.
 
+The native crossing regression now explicitly requires the source crossing vertex
+to remain in stored geometry while retaining its shared-road, reverse-key, parallel
+road, bridge and footpath isolation assertions. A separate synthetic control removes
+only the collinear crossing vertex: equivalent geometry can still match the source,
+but it cannot replace the bridge's already-bound native inventory. Crossing evidence
+must refuse that changed observation with `crossing_native_inventory_changed`.
+
 Run with the checksum-pinned `GH11_PROTOTYPE_JAR`:
 
 ```bash
