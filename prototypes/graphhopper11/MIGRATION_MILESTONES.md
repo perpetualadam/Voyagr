@@ -728,3 +728,15 @@ bridges remain separate. This conservative topology treatment does not prove the
 physical signal's controlled movements, legal turns, complete coverage or live
 state. PR #542 remains unmerged; navigation stays disabled and production is
 unchanged. No new milestone or general coverage completion is claimed.
+
+## 29 November: operator source-to-preview preparation
+
+[Operator source preview](OPERATOR_SOURCE_PREVIEW.md) adds a concrete local intake
+for checksum-pinned operator XML, registered cases and complete acceptance requests.
+It creates a separate observed GH11 import and bound private manifest/report,
+validates routes and restoration, and publishes a hashed readiness marker last.
+This makes the existing bounded pipeline usable without embedding operator data
+in tests. It does not adopt the existing UK PBF graph or allow arbitrary live
+journeys. Actual approved public-source acceptance remains unperformed; general
+coverage, country scale and Milestones 3–7 remain open. No VPS execution,
+service start, production deployment or migration accompanies this command.
