@@ -117,7 +117,7 @@ def native_inventory(tmp_path_factory):
     return bridge,reports[0]['cases'][0]
 
 
-def test_actual_native_simplified_crossing_matches_only_shared_source_road(native_inventory):
+def test_actual_native_preserved_crossing_matches_only_shared_source_road(native_inventory):
     bridge,native=native_inventory
     report=associate_inventory(bridge,native['surface_inventory'],native['surface_graph_edges'])
     road,foot=report['crossings']
@@ -128,14 +128,31 @@ def test_actual_native_simplified_crossing_matches_only_shared_source_road(nativ
     assert set(road['directed_edge_keys'])=={key ^ 1 for key in road['directed_edge_keys']}
     assert any(edge['osm_way_id']==13 for edge in native['surface_inventory'])
     assert any(edge['osm_way_id']==14 for edge in native['surface_inventory'])
-    # GH11 actually removed the collinear source crossing from this edge geometry.
-    assert all([.01,0] not in edge['geometry'] for edge in native['surface_inventory'] if edge['osm_way_id']==10)
+    # Bounded proof imports now retain even collinear source crossing vertices.
+    assert any([.01,0] in edge['geometry'] for edge in native['surface_inventory'] if edge['osm_way_id']==10)
     assert foot['status']=='FOOTPATH_ONLY' and not foot['directed_edge_keys']
     assert report['source_version']==bridge.manifest['source_version']
     assert report['graph_version']==bridge.manifest['graph_version']
     assert report['inventory_identity'] and report['validator_version'] and report['import_receipt_identity']
     assert report['mandatory_avoidance']=='UNVERIFIED' and report['hazard_coverage']=='UNVERIFIED'
     assert not report['routing_allowed'] and not report['navigation_allowed']
+
+
+def test_synthetic_collinear_reduction_cannot_replace_bound_native_inventory(native_inventory):
+    # Explicit synthetic representation control, not another observed GH import.
+    bridge,native=native_inventory
+    rows=copy.deepcopy(native['surface_inventory'])
+    road_edges=[edge for edge in rows if edge['osm_way_id']==10]
+    assert any([.01,0] in edge['geometry'] for edge in road_edges)
+    for edge in road_edges:
+        edge['geometry']=[point for point in edge['geometry'] if point!=[.01,0]]
+        assert len(edge['geometry'])>=2
+    inventory,_,reduced_identity=bridge.surface_context.inventory(rows,native['surface_graph_edges'])
+    assert all(inventory[edge['edge_key']]['osm_way_id']==10 for edge in road_edges)
+    assert reduced_identity!=bridge._surface_inventory_identity
+    # Geometric equivalence cannot authorize replacing already-bound observations.
+    with pytest.raises(source.SurfaceRefused,match='crossing_native_inventory_changed'):
+        associate_inventory(bridge,rows,native['surface_graph_edges'])
 
 
 @pytest.mark.parametrize('fault',['missing','wrong_way','displaced','duplicate','truncated'])

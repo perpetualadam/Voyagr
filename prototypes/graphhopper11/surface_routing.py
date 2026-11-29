@@ -215,6 +215,8 @@ def prepare_observed_import(jar,parent,source_bytes,registry):
   datareader.file: {source}
   graph.location: {graph}
   graph.dataaccess.default_type: MMAP
+  # Exact source-edge proof needs unsimplified stored geometry, not just responses.
+  routing.way_point_max_distance: 0
   prepare.min_network_size: 0
   import.osm.ignored_highways: footway,construction,cycleway,path,steps
   graph.encoded_values: car_access,car_average_speed,road_access,max_speed,road_class,osm_way_id,surface,toll

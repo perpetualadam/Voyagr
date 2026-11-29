@@ -146,3 +146,73 @@ def test_real_chromium_camera_preview_keeps_unpaved_off_and_refuses_unsupported_
     from prototypes.graphhopper11.isolated_app import create_app
     from test_gh11_isolated_app import _run_real_browser
     _run_real_browser(create_app(manifest,password='f'*64),monkeypatch,'browser-source-observation-acceptance.cjs','PASS_INDEPENDENT_SOURCE_HTTP',{'execute':2,'validate':2})
+
+
+@pytest.fixture(scope='module')
+def shallow_curve_preview(tmp_path_factory):
+    """A 0.11m bend that GH11's default 0.5m import simplifier removes."""
+    from prototypes.graphhopper11.surface_routing import prepare_observed_import
+    tree = ET.fromstring(observed_source('missing'))
+    ET.SubElement(tree, 'node', id='101', lat='0.000001', lon='0.002')
+    road = tree.find('./way[@id="10"]')
+    road.insert(1, ET.Element('nd', ref='101'))
+    tree[:] = sorted(tree, key=lambda e: ({'node': 0, 'way': 1, 'relation': 2}[e.tag], int(e.get('id'))))
+    raw = ET.tostring(tree)
+    baseline = {'id': 'inventory', 'points': [[0, 0], [0, .02]],
+                'observe_source': True, 'max_snap_distance_m': 1}
+    camera = dict(baseline, id='camera', no_speed_cameras=True)
+    registry = {'cases': [baseline, camera,
+                         dict(baseline, id='reverse', points=[[0, .02], [0, 0]]),
+                         dict(camera, id='camera_reverse', points=[[0, .02], [0, 0]])],
+                'camera_inventory_case': 'inventory'}
+    manifest = prepare_observed_import(os.environ['GH11_PROTOTYPE_JAR'],
+        tmp_path_factory.mktemp('shallow-source-curve'), raw, registry)
+    return manifest, raw
+
+
+def test_native_import_retains_shallow_source_vertex_for_strict_inventory(shallow_curve_preview):
+    from prototypes.graphhopper11.surface_routing import _point
+    manifest, raw = shallow_curve_preview
+    bridge = LocalJavaBridge(manifest)
+    inventory, _ = bridge._surface_observation
+    road_edges = [row for row in inventory if row['osm_way_id'] == 10]
+    assert any(_point([.002, .000001]) in [_point(point) for point in row['geometry']]
+               for row in road_edges)
+    assert Path(manifest['paths']['source']).read_bytes() == raw
+    assert bridge.surface_context.allowed == ()
+
+
+@pytest.mark.parametrize('baseline,selected', [('inventory', 'camera'), ('reverse', 'camera_reverse')])
+def test_shallow_curve_keeps_camera_exclusions_and_unknown_paving(shallow_curve_preview, baseline, selected):
+    manifest, _ = shallow_curve_preview
+    bridge = LocalJavaBridge(manifest)
+    before = bridge.route(baseline)
+    avoided = bridge.route(selected, policy('speed_cameras'))
+    assert len(before['candidates']) == len(avoided['candidates']) == 1
+    blocked = set(avoided['blocked_edge_keys'])
+    if baseline == 'inventory':
+        assert blocked.intersection(before['candidates'][0]['directed_edge_keys'])
+    for result in (before, avoided):
+        for candidate in result['candidates']:
+            evidence = candidate['source_geometry_evidence']
+            assert evidence['status'] == 'MATCHED_EXACT_QUANTIZED_SOURCE_POLYLINE'
+            assert evidence['surface_exclusion'] == 'NOT_SELECTED'
+            assert evidence['paving_verification'] == 'UNVERIFIED'
+            assert not candidate['navigation_allowed']
+        assert not result['navigation_allowed']
+    assert not blocked.intersection(avoided['candidates'][0]['directed_edge_keys'])
+    with pytest.raises(PolicyRefused):
+        bridge.route(selected, policy('speed_cameras', 'unpaved'))
+
+
+def test_shallow_curve_inventory_cannot_silently_drop_source_vertex(shallow_curve_preview):
+    from prototypes.graphhopper11.surface_policy import SurfaceRefused
+    from prototypes.graphhopper11.surface_routing import _point
+    manifest, _ = shallow_curve_preview
+    bridge = LocalJavaBridge(manifest)
+    inventory, count = copy.deepcopy(bridge._surface_observation)
+    target = next(row for row in inventory if row['osm_way_id'] == 10
+                  and _point([.002, .000001]) in [_point(p) for p in row['geometry']])
+    target['geometry'] = [p for p in target['geometry'] if _point(p) != _point([.002, .000001])]
+    with pytest.raises(SurfaceRefused, match='surface_edge_association_unverified'):
+        bridge.surface_context.inventory(inventory, count)
