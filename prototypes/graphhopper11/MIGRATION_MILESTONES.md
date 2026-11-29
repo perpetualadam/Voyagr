@@ -717,3 +717,14 @@ apply to every returned alternative and complete leg. Ambiguous or unsupported
 contexts still refuse. This is bounded preview functionality, not completion of
 general hazard coverage or Milestone 3. Navigation remains disabled and later
 performance, physical-phone and rollback gates stay open.
+
+## 29 November: signal nodes shared by split roads and junctions
+
+The next existing Milestone 4 junction case extends the registered signal preview
+to every supported source road explicitly sharing a signal node. Every observed
+arm must match; all corresponding directed edges are excluded in both directions.
+A missing or unsupported arm prevents partial proof. Nearby roads and colocated
+bridges remain separate. This conservative topology treatment does not prove the
+physical signal's controlled movements, legal turns, complete coverage or live
+state. PR #542 remains unmerged; navigation stays disabled and production is
+unchanged. No new milestone or general coverage completion is claimed.

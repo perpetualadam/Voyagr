@@ -42,7 +42,7 @@ def snapshot(tmp_path,raw):
 def test_signal_source_topology_is_separate_from_enforcement_relations(tmp_path):
     rows=signals.source_signals(snapshot(tmp_path,signal_source()))
     assert len(rows)==1 and rows[0]['osm_node_id']==55
-    assert rows[0]['status']=='SOURCE_SIGNAL_ON_UNIQUE_ROAD' and rows[0]['road_way_ids']==[10]
+    assert rows[0]['status']=='SOURCE_SIGNAL_ON_SUPPORTED_ROADS' and rows[0]['road_way_ids']==[10]
     assert 'directed_edge_keys' not in rows[0]
 
 
@@ -54,10 +54,9 @@ def test_signal_source_topology_is_separate_from_enforcement_relations(tmp_path)
     lambda t:ET.SubElement(t.find('./way[@id="10"]'),'tag',k='bridge',v='yes'),
     lambda t:ET.SubElement(t.find('./way[@id="10"]'),'tag',k='access:conditional',v='no @ (night)'),
     lambda t:t.find('./way[@id="10"]/nd[@ref="55"]').set('ref','51'),
-    lambda t:ET.SubElement(t.find('./way[@id="11"]'),'nd',ref='55'),
     lambda t:ET.SubElement(t.find('./relation[@id="502"]'),'member',type='node',ref='55',role='device'),
 ])
-def test_unsupported_signal_context_never_claims_unique_road(tmp_path,change):
+def test_unsupported_signal_context_never_claims_supported_membership(tmp_path,change):
     tree=ET.fromstring(signal_source());change(tree)
     # The duplicate source reference is malformed and must refuse at parsing.
     try:rows=signals.source_signals(snapshot(tmp_path,ET.tostring(tree)))
@@ -310,3 +309,109 @@ def test_observed_signal_keys_do_not_block_parallel_or_colocated_bridge(signal_p
     assert not keys.intersection(other_keys|{key^1 for key in other_keys})
     assert bridge._signal_report['hazard_coverage']=='UNVERIFIED'
     assert not bridge._signal_report['routing_allowed']
+
+
+def junction_source(kind='split',reverse=False):
+    from test_gh11_crossing_association import RAW
+    tree=ET.fromstring(RAW)
+    ET.SubElement(tree.find('./node[@id="3"]'),'tag',k='highway',v='traffic_signals')
+    road=tree.find('./way[@id="10"]');road.remove(road.find('./nd[@ref="2"]'))
+    tree.extend(ET.fromstring('''<osm>
+      <way id="19"><nd ref="3"/><nd ref="2"/><tag k="highway" v="primary"/><tag k="surface" v="asphalt"/></way>
+    </osm>'''))
+    if kind=='junction':
+        tree.extend(ET.fromstring('''<osm>
+          <node id="60" lat="-0.004" lon="0.01"/><node id="61" lat="0.004" lon="0.012"/>
+          <way id="20"><nd ref="60"/><nd ref="3"/><nd ref="61"/><tag k="highway" v="residential"/><tag k="surface" v="asphalt"/></way>
+        </osm>'''))
+    if reverse:
+        for way in tree.findall('way'):
+            refs=way.findall('nd');tags=way.findall('tag');way[:]=list(reversed(refs))+tags
+    tree[:]=sorted(tree,key=lambda e:({'node':0,'way':1,'relation':2}[e.tag],int(e.get('id'))))
+    return ET.tostring(tree)
+
+
+@pytest.mark.parametrize('kind,expected',[('split',[10,19]),('junction',[10,19,20])])
+@pytest.mark.parametrize('reverse',[False,True])
+def test_source_signal_keeps_all_split_or_junction_road_memberships(tmp_path,kind,expected,reverse):
+    rows=signals.source_signals(snapshot(tmp_path,junction_source(kind,reverse)))
+    assert len(rows)==1 and rows[0]['status']=='SOURCE_SIGNAL_ON_SUPPORTED_ROADS'
+    assert rows[0]['road_way_ids']==expected
+    assert rows[0]['association_scope']=='all_source_road_memberships_at_signal_node'
+
+
+@pytest.mark.parametrize('tag,value',[('bridge','yes'),('layer','1'),('access:conditional','no @ (night)'),('highway','future_road'),('highway','footway'),('junction','roundabout')])
+def test_one_unsupported_junction_arm_prevents_partial_association(tmp_path,tag,value):
+    tree=ET.fromstring(junction_source('junction'))
+    arm=tree.find('./way[@id="20"]')
+    old=arm.find(f'./tag[@k="{tag}"]')
+    if old is None:ET.SubElement(arm,'tag',k=tag,v=value)
+    else:old.set('v',value)
+    rows=signals.source_signals(snapshot(tmp_path,ET.tostring(tree)))
+    assert rows[0]['status']=='UNVERIFIED'
+
+
+@pytest.fixture(scope='module',params=['split','junction'])
+def junction_preview(request,tmp_path_factory):
+    if not os.environ.get('GH11_PROTOTYPE_JAR'):pytest.skip('Pinned GH11 JAR required')
+    from prototypes.graphhopper11.surface_routing import prepare_observed_import
+    primer={'id':'inventory','points':[[0,0],[0,.02]],'no_unpaved':True,'max_snap_distance_m':1}
+    primary=dict(primer,id='signal',no_traffic_lights=True)
+    cases=[primer,primary,dict(primary,id='reverse',points=[[0,.02],[0,0]]),
+        dict(primary,id='refusal',blocked_associations=['bypass'],block_both_directions=True)]
+    associations=[{'id':'road','points':[[0,0],[0,.02]],'expected_osm_way_ids':[10,19],'max_snap_distance_m':1},
+        {'id':'bypass','points':[[0,0],[.003,.01],[0,.02]],'expected_osm_way_ids':[11],'max_snap_distance_m':1}]
+    if request.param=='junction':
+        cases += [dict(primer,id='junction_inventory',points=[[-.004,.01],[.004,.012]]),
+            dict(primary,id='junction_crossing',points=[[-.004,.01],[.004,.012]])]
+        associations.append({'id':'crossroad','points':[[-.004,.01],[.004,.012]],'expected_osm_way_ids':[20],'max_snap_distance_m':1})
+    manifest=prepare_observed_import(os.environ['GH11_PROTOTYPE_JAR'],tmp_path_factory.mktemp('signal-'+request.param),junction_source(request.param),
+        {'cases':cases,'associations':associations,'signal_inventory_case':'inventory'})
+    return manifest,request.param
+
+
+@native
+def test_actual_import_blocks_every_observed_signal_road_and_preserves_other_roads(junction_preview):
+    manifest,kind=junction_preview;bridge=LocalJavaBridge(manifest)
+    inventory,_=bridge._surface_observation
+    report=bridge._signal_report;row=report['signals'][0]
+    expected={10,19,20} if kind=='junction' else {10,19}
+    assert set(row['road_way_ids'])==expected
+    keys=set(row['directed_edge_keys'])
+    ways={edge['edge_key']:edge['osm_way_id'] for edge in inventory}
+    assert keys and keys=={key^1 for key in keys}
+    assert {ways[key] if key in ways else ways[key^1] for key in keys}==expected
+    others={key for key,way in ways.items() if way in (11,13,14)}
+    assert others and not keys.intersection(others|{key^1 for key in others})
+    for case in ('signal','reverse'):
+        baseline=bridge.route('inventory')['candidates'][0]
+        assert keys.intersection(baseline['directed_edge_keys'])
+        result=bridge.route(case,policy('traffic_lights'))
+        for candidate in result['candidates']:
+            assert not keys.intersection(candidate['directed_edge_keys'])
+            assert candidate['forbidden_traversals']==0 and not candidate['navigation_allowed']
+    with pytest.raises(Refused):bridge.route('refusal',policy('traffic_lights'))
+
+
+@native
+def test_junction_second_road_traversal_cannot_bypass_signal_exclusion(junction_preview):
+    manifest,kind=junction_preview
+    if kind!='junction':pytest.skip('Crossroad exists only in junction fixture')
+    bridge=LocalJavaBridge(manifest)
+    baseline=bridge.route('junction_inventory')['candidates'][0]
+    keys={k for row in bridge._signal_report['signals'] for k in row['directed_edge_keys']}
+    assert keys.intersection(baseline['directed_edge_keys'])
+    with pytest.raises(Refused):bridge.route('junction_crossing',policy('traffic_lights'))
+
+
+@native
+def test_missing_one_junction_membership_refuses_the_entire_proof(junction_preview,monkeypatch):
+    manifest,_=junction_preview;bridge=LocalJavaBridge(manifest)
+    context=bridge.surface_context;original=context.inventory
+    def missing(*args):
+        inventory,blocks,digest=original(*args)
+        # Keep the originally bound digest: equality alone cannot certify membership.
+        return {k:v for k,v in inventory.items() if v['osm_way_id']!=19},blocks,digest
+    monkeypatch.setattr(context,'inventory',missing)
+    inventory,count=bridge._surface_observation
+    with pytest.raises(source.SurfaceRefused):signals.associate_inventory(bridge,inventory,count)

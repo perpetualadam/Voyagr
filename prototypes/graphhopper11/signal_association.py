@@ -39,14 +39,15 @@ def source_signals(snapshot):
             reason = 'signal_direction_or_classification_unsupported'
         elif _grade_context(tags) or any(_grade_context(w['tags']) or any('conditional' in k.split(':') for k in w['tags']) for w in parents.values()):
             reason = 'signal_grade_or_conditional_context'
-        elif len(parents) != 1 or any(w['tags']['highway'] not in ROAD_TYPES or 'junction' in w['tags'] for w in parents.values()):
-            reason = 'signal_unique_road_required'
+        elif not parents or any(w['tags']['highway'] not in ROAD_TYPES or 'junction' in w['tags'] for w in parents.values()):
+            reason = 'signal_supported_road_membership_required'
         elif any(any((m.get('type') == 'node' and m.get('ref') == str(node_id))
                 or (m.get('type') == 'way' and m.get('ref') in {str(wid) for wid in parents})
                 for m in r.findall('member')) for r in root.findall('relation')):
             reason = 'signal_relation_context_unsupported'
         rows.append({'osm_node_id': node_id, 'road_way_ids': sorted(parents),
-                     'status': 'UNVERIFIED' if reason else 'SOURCE_SIGNAL_ON_UNIQUE_ROAD',
+                     'status': 'UNVERIFIED' if reason else 'SOURCE_SIGNAL_ON_SUPPORTED_ROADS',
+                     'association_scope': 'all_source_road_memberships_at_signal_node',
                      'reason': reason, '_point': _point([float(node.get('lon')), float(node.get('lat'))])})
         if len(rows) > 64:
             raise source.SurfaceRefused('signal_observation_limits')
@@ -74,7 +75,7 @@ def associate_inventory(bridge, rows, count):
     for item in observations:
         row = {k: v for k, v in item.items() if k != '_point'}
         keys, matched = set(), set()
-        if row['status'] == 'SOURCE_SIGNAL_ON_UNIQUE_ROAD':
+        if row['status'] == 'SOURCE_SIGNAL_ON_SUPPORTED_ROADS':
             for key, edge in inventory.items():
                 if edge['osm_way_id'] not in row['road_way_ids']:
                     continue
