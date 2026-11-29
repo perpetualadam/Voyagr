@@ -33,6 +33,11 @@ the native surface model and independent source paving validation still apply.
 Source observation alone cannot compile or satisfy mandatory unpaved avoidance.
 A user selecting that unsupported rule still receives refusal before engine work.
 No checkbox, policy requirement or raw source tag is silently changed.
+Registered cases remain fixed execution profiles: the observation-only profile
+supports unpaved-Off, while existing `no_unpaved` profiles keep that restriction.
+This does not dynamically rewrite legacy case constraints or implement general
+request-to-profile selection. Operator positive acceptance still requires every
+registered exclusion to be explicitly selected in its full request.
 
 ## Evidence and binding
 
