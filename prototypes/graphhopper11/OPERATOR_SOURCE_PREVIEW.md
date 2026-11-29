@@ -23,9 +23,11 @@ refuse. Hash identity is not a certificate of OSM authenticity or completeness.
 
 The registry uses the existing `cases`, optional nonempty `associations`, and
 optional `signal_inventory_case`, `camera_inventory_case` and
-`crossing_inventory_case` fields. Every case must opt into `no_unpaved: true`,
+`crossing_inventory_case` fields. Every case must opt into source observation through `observe_source: true` or
+`no_unpaved: true`,
 explicitly bound snapping to at most one metre, and contain registered public
 points. Existing supported signal/camera/crossing/source proof requirements apply.
+The observation flag is operator-only and does not compile unpaved avoidance.
 Internal `_source_*` keys and caller-provided import receipts are forbidden.
 
 The acceptance plan is a JSON list with exactly one entry per registered case:

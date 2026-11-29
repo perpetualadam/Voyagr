@@ -740,3 +740,16 @@ in tests. It does not adopt the existing UK PBF graph or allow arbitrary live
 journeys. Actual approved public-source acceptance remains unperformed; general
 coverage, country scale and Milestones 3–7 remain open. No VPS execution,
 service start, production deployment or migration accompanies this command.
+
+## 29 November: real-source tag gate and independent source observation
+
+PR #542 merged as `8cf08097` after seven pre-merge checks passed; post-merge main
+CI passed. The owner subsequently confirmed the pinned UK PBF and explicit opposite
+camera relations on public way 1146841914, which has no surface tag. This is source
+inspection evidence only. It exposed the source-proof/unpaved-policy coupling.
+[Independent source observation](INDEPENDENT_SOURCE_OBSERVATION.md) separates the
+operator inventory proof from the optional user exclusion without guessing paving
+or relaxing a selected mandatory rule. Registered unknown/gravel-surface previews
+can retain hazard proof while unpaved avoidance is off. Actual real-source import,
+country coverage, navigation and the remaining migration gates are still open.
+No production/VPS changes or deployment accompany this implementation.

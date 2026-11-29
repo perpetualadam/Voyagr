@@ -225,3 +225,19 @@ def test_numeric_json_overflow_cannot_enter_operator_registry(inputs,monkeypatch
     import_graph=Mock();monkeypatch.setattr(operator,'prepare_observed_import',import_graph)
     with pytest.raises(operator.OperatorRefused,match='operator_json_contract'):operator.prepare_operator_preview(**inputs)
     import_graph.assert_not_called();assert not inputs['output'].exists()
+
+
+@native
+def test_operator_can_observe_unsurfaced_source_without_selecting_unpaved(inputs):
+    from test_gh11_independent_source_observation import observed_source
+    raw=observed_source('missing');inputs['source_path'].write_bytes(raw);inputs['source_sha256']=sha(raw)
+    registry=json.loads(inputs['registry_path'].read_text());primer=registry['cases'][0]
+    primer.pop('no_unpaved');primer['observe_source']=True
+    registry['cases'].append(dict(primer,id='camera',no_speed_cameras=True))
+    registry['camera_inventory_case']='route';replace(inputs,'registry',registry)
+    plan=json.loads(inputs['plan_path'].read_text());plan[0]['request']['avoid_unpaved']=False
+    body=copy.deepcopy(plan[0]['request']);body['avoidance_requirements']=[{'category':'speed_cameras','enabled':True,'mode':'mandatory'}]
+    plan.append({'case_id':'camera','request':body,'expected_routes':1});replace(inputs,'plan',plan)
+    report=operator.prepare_operator_preview(**inputs)
+    assert all(row['restore_validated'] for row in report['outcomes'])
+    assert report['hazard_coverage']=='UNVERIFIED' and not report['navigation_allowed']

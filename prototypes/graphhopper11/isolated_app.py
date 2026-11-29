@@ -122,10 +122,12 @@ class LocalJavaBridge:
             name = case.get("id")
             if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", name) or name in self.cases:
                 raise Refused("registry_identity")
+            if 'observe_source' in case and type(case['observe_source']) is not bool:
+                raise Refused('source_observation_contract')
             self.cases[name] = case
         self.surface_context=None
         self._surface_inventory_identity=None
-        if any(case.get('no_unpaved') is True for case in self.cases.values()):
+        if any(self.observes_source(case) for case in self.cases.values()):
             try:self.surface_context=SurfaceContext(self.manifest,self.registry)
             except SurfaceRefused as error:raise Refused(str(error)) from None
         self.lock = threading.Lock()
@@ -143,8 +145,8 @@ class LocalJavaBridge:
                     or self.cases[primer].get('no_railway_crossings') is True
                     or self.camera_categories(self.cases[primer])
                     or self.cases[primer].get('no_traffic_lights') is True
-                    or self.cases[primer].get('no_unpaved') is not True
-                    or any(case.get('no_unpaved') is not True for case in crossing_cases)):
+                    or not self.observes_source(self.cases[primer])
+                    or any(not self.observes_source(case) for case in crossing_cases)):
                 raise Refused('crossing_inventory_case_required')
             self.route(primer)
             self._crossing_report, _ = self.crossing_evidence(*self._surface_observation)
@@ -156,8 +158,8 @@ class LocalJavaBridge:
                     or self.camera_categories(self.cases[primer])
                     or self.cases[primer].get('no_railway_crossings') is True
                     or self.cases[primer].get('no_traffic_lights') is True
-                    or self.cases[primer].get('no_unpaved') is not True
-                    or any(case.get('no_unpaved') is not True for case in camera_cases)):
+                    or not self.observes_source(self.cases[primer])
+                    or any(not self.observes_source(case) for case in camera_cases)):
                 raise Refused('camera_inventory_case_required')
             self.route(primer)
             for case in camera_cases:
@@ -170,8 +172,8 @@ class LocalJavaBridge:
                     or self.camera_categories(self.cases[primer])
                     or self.cases[primer].get('no_railway_crossings') is True
                     or self.cases[primer].get('no_traffic_lights') is True
-                    or self.cases[primer].get('no_unpaved') is not True
-                    or any(case.get('no_unpaved') is not True for case in signal_cases)):
+                    or not self.observes_source(self.cases[primer])
+                    or any(not self.observes_source(case) for case in signal_cases)):
                 raise Refused('signal_inventory_case_required')
             self.route(primer)
             self._signal_report, _ = self.signal_evidence(*self._surface_observation)
@@ -189,6 +191,10 @@ class LocalJavaBridge:
             return report, keys
         except SurfaceRefused as error:
             raise Refused(str(error)) from None
+
+    @staticmethod
+    def observes_source(case):
+        return case.get('no_unpaved') is True or case.get('observe_source') is True
 
     @staticmethod
     def camera_categories(case):
@@ -236,11 +242,12 @@ class LocalJavaBridge:
                 **({"no_speed_cameras": True} if case.get("no_speed_cameras") is True else {}),
                 **({"no_red_light_cameras": True} if case.get("no_red_light_cameras") is True else {}),
                 **({"no_traffic_lights": True} if case.get("no_traffic_lights") is True else {}),
+                **({"observe_source": True} if case.get("observe_source") is True else {}),
                 "mandatory_associations": sorted(case.get("blocked_associations", [])),
                 "both_directions": bool(case.get("block_both_directions", False))}
 
     def policy(self, case_id, selected=None):
-        if self.cases[case_id].get('no_unpaved') is True and self.surface_context is not None:
+        if self.observes_source(self.cases[case_id]) and self.surface_context is not None:
             try:self.surface_context.verify()
             except SurfaceRefused as error:raise Refused(str(error)) from None
         if self.cases[case_id].get('no_railway_crossings') is True:
@@ -367,7 +374,7 @@ class LocalJavaBridge:
                 raise Refused('cached_evidence_refused') from None
             if cached is not None:
                 try:
-                    if self.cases[case_id].get('no_unpaved') is True and self._surface_inventory_identity is None:
+                    if self.observes_source(self.cases[case_id]) and self._surface_inventory_identity is None:
                         raise Refused('surface_cache_proof_unverified')
                     # Re-run the same independent validation for every candidate.
                     result = self.validate(copy.deepcopy(cached if private else cached[1]), self.cases[case_id], selected)
@@ -382,7 +389,7 @@ class LocalJavaBridge:
             fixture = copy.deepcopy(self.registry)
             case = copy.deepcopy(self.cases[case_id])
             case["include_path_data"] = True
-            if case.get('no_unpaved') is True:
+            if self.observes_source(case):
                 try:case['_source_surface_rules']=self.surface_context.rules()
                 except SurfaceRefused as error:raise Refused(str(error)) from None
             if case.get('no_railway_crossings') is True:
@@ -401,7 +408,7 @@ class LocalJavaBridge:
                 report = self._execute(path, directory)
             self.verify()
             result = self.validate(report, case, selected)
-            if case.get('no_unpaved') is True:
+            if self.observes_source(case):
                 self._surface_inventory_identity=surface_identity(report['cases'][0]['surface_inventory'])
                 self._surface_observation=(copy.deepcopy(report['cases'][0]['surface_inventory']), report['cases'][0]['surface_graph_edges'])
             if private:
@@ -435,7 +442,9 @@ class LocalJavaBridge:
         surface_inventory=None;surface_blocks=set()
         if result.get('no_unpaved',False) is not (case.get('no_unpaved') is True):
             raise Refused('settings_evidence_mismatch')
-        if case.get('no_unpaved') is True:
+        if result.get('observe_source', False) is not self.observes_source(case):
+            raise Refused('source_observation_mismatch')
+        if self.observes_source(case):
             try:
                 if result.get('surface_allowed_way_ids')!=list(self.surface_context.allowed):
                     raise SurfaceRefused('surface_rules_mismatch')
@@ -443,6 +452,8 @@ class LocalJavaBridge:
                     result.get('surface_inventory'),result.get('surface_graph_edges'))
                 if self._surface_inventory_identity is not None and inventory_identity!=self._surface_inventory_identity:
                     raise SurfaceRefused('surface_inventory_changed')
+                if case.get('no_unpaved') is not True:
+                    surface_blocks = set()
             except SurfaceRefused as error:raise Refused(str(error)) from None
         crossing_report = None; crossing_blocks = set()
         if result.get('no_railway_crossings', False) is not (case.get('no_railway_crossings') is True):
@@ -547,7 +558,9 @@ class LocalJavaBridge:
                                for item, key in zip(observations, keys))):
                     raise Refused("ferry_evidence_mismatch")
             if surface_inventory is not None:
-                try:row['source_surface_evidence']=self.surface_context.validate_keys(surface_inventory,keys,coords,intervals)
+                try:
+                    name = 'source_surface_evidence' if case.get('no_unpaved') is True else 'source_geometry_evidence'
+                    row[name] = self.surface_context.validate_keys(surface_inventory,keys,coords,intervals,require_paved=case.get('no_unpaved') is True)
                 except SurfaceRefused as error:raise Refused(str(error)) from None
             if crossing_report is not None:
                 row['source_crossing_evidence'] = dict(crossing_report, status='BOUNDED_MAPPED_CROSSING_KEYS_EXCLUDED')
@@ -599,7 +612,8 @@ class LocalJavaBridge:
                                     "toll_data_coverage": "UNVERIFIED"} if case.get("no_tolls") is True else {}),
                                 **({"ferry_observations": copy.deepcopy(row["ferry_observations"]),
                                     "ferry_data_coverage": "UNVERIFIED"} if case.get("no_ferries") is True else {}),
-                                **({"source_surface_evidence": copy.deepcopy(row["source_surface_evidence"])} if surface_inventory is not None else {}),
+                                **({"source_surface_evidence": copy.deepcopy(row["source_surface_evidence"])} if surface_inventory is not None and case.get("no_unpaved") is True else {}),
+                                **({"source_geometry_evidence": copy.deepcopy(row["source_geometry_evidence"])} if surface_inventory is not None and case.get("no_unpaved") is not True else {}),
                                 **({"source_crossing_evidence": copy.deepcopy(row["source_crossing_evidence"])} if crossing_report is not None else {}),
                                 **({"source_camera_evidence": copy.deepcopy(row["source_camera_evidence"])} if camera_report is not None else {}),
                                 **({"source_signal_evidence": copy.deepcopy(row["source_signal_evidence"])} if signal_report is not None else {}),

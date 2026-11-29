@@ -74,11 +74,11 @@ def _plan(registry, plan):
     for case in registry['cases']:
         if (not isinstance(case, dict) or not isinstance(case.get('id'), str)
                 or re.fullmatch(r'[A-Za-z0-9_-]{1,80}', case['id']) is None
-                or case['id'] in cases or case.get('no_unpaved') is not True
+                or case['id'] in cases or not (case.get('no_unpaved') is True or case.get('observe_source') is True)
                 or any(key in case for key in ('observed_surface_import',))
                 or any(key.startswith('_') for key in case)):
             raise OperatorRefused('operator_case_contract')
-        if any(flag in case and type(case[flag]) is not bool for flag in FLAGS):
+        if any(flag in case and type(case[flag]) is not bool for flag in (*FLAGS, "observe_source")):
             raise OperatorRefused('operator_case_contract')
         tolerance = case.get('max_snap_distance_m')
         if type(tolerance) not in (int, float) or not math.isfinite(tolerance) or not 0 < tolerance <= 1:

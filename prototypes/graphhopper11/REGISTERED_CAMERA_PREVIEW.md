@@ -8,8 +8,9 @@ automatic selection remain disabled; production migration remains NO_GO.
 
 Cases opt into `no_speed_cameras: true` and/or `no_red_light_cameras: true`.
 The registry names a separate `camera_inventory_case` without camera or crossing
-exclusions. All camera cases and the primer require `no_unpaved: true`, retaining
-the observed-import surface proof and its additional paving restriction. Missing,
+exclusions. All camera cases and the primer require observed source proof through
+`observe_source: true` or `no_unpaved: true`. Only the latter applies surface
+exclusion; see [independent source observation](INDEPENDENT_SOURCE_OBSERVATION.md). Missing,
 cyclic or invalid registration refuses before engine execution.
 
 Construction runs the fixed public inventory probe. Current source, graph,
