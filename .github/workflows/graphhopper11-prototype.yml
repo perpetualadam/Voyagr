@@ -16,6 +16,7 @@ on:
       - 'tests/test_gh11_operator_source_preview.py'
       - 'tests/test_gh11_signal_preview.py'
       - 'tests/test_gh11_camera_preview.py'
+      - 'tests/test_gh11_coverage_evidence.py'
       - 'tests/test_gh11_camera_association.py'
       - 'tests/test_gh11_crossing_association.py'
       - 'tests/test_gh11_surface_policy.py'
@@ -95,7 +96,7 @@ jobs:
           GH11_PROTOTYPE_JAR: ${{ runner.temp }}/graphhopper-web-11.1.jar
         run: |
           python -m pip install pytest "Flask>=3.1.2,<4"
-          python -m pytest -q tests/test_gh11_independent_source_observation.py tests/test_gh11_operator_source_preview.py tests/test_gh11_prototype.py tests/test_gh11_import_provenance.py tests/test_gh11_observed_graph_audits.py tests/test_gh11_stored_membership.py tests/test_gh11_integration_boundary.py tests/test_gh11_isolated_app.py tests/test_gh11_container_package.py tests/test_gh11_policy_compiler.py tests/test_gh11_surface_policy.py tests/test_gh11_signal_preview.py tests/test_gh11_camera_preview.py tests/test_gh11_camera_association.py tests/test_gh11_crossing_association.py tests/test_gh11_app_settings_adapter.py tests/test_gh11_app_request_bridge.py tests/test_gh11_private_complete_cache.py
+          python -m pytest -q tests/test_gh11_independent_source_observation.py tests/test_gh11_operator_source_preview.py tests/test_gh11_prototype.py tests/test_gh11_import_provenance.py tests/test_gh11_observed_graph_audits.py tests/test_gh11_stored_membership.py tests/test_gh11_integration_boundary.py tests/test_gh11_isolated_app.py tests/test_gh11_container_package.py tests/test_gh11_policy_compiler.py tests/test_gh11_surface_policy.py tests/test_gh11_signal_preview.py tests/test_gh11_camera_preview.py tests/test_gh11_coverage_evidence.py tests/test_gh11_camera_association.py tests/test_gh11_crossing_association.py tests/test_gh11_app_settings_adapter.py tests/test_gh11_app_request_bridge.py tests/test_gh11_private_complete_cache.py
 
   browser-acceptance:
     # Independent fresh imports and the same pinned runtime; no reused evidence.
