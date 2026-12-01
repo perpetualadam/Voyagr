@@ -120,6 +120,7 @@ jobs:
           tests/test_gh11_operator_source_preview.py
           tests/test_gh11_signal_preview.py
           tests/test_gh11_camera_preview.py
+          tests/test_gh11_hazard_inventory.py
           tests/test_gh11_camera_association.py
           tests/test_gh11_crossing_association.py
           tests/test_gh11_route_handler.py

@@ -753,3 +753,9 @@ or relaxing a selected mandatory rule. Registered unknown/gravel-surface preview
 can retain hazard proof while unpaved avoidance is off. Actual real-source import,
 country coverage, navigation and the remaining migration gates are still open.
 No production/VPS changes or deployment accompany this implementation.
+
+## Milestone 4 source inventory slice — 1 December 2026
+
+The [streaming source inventory](STREAMING_HAZARD_INVENTORY.md) supplies aggregate
+observations only. It does not establish country-scale association, trusted coverage
+or routing eligibility, and does not close the original acceptance matrix.
