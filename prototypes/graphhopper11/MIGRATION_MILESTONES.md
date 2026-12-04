@@ -758,6 +758,14 @@ can retain hazard proof while unpaved avoidance is off. Actual real-source impor
 country coverage, navigation and the remaining migration gates are still open.
 No production/VPS changes or deployment accompany this implementation.
 
+## Milestone 4 camera provenance slice — 3 December 2026
+
+The [revalidatable camera artifact](CAMERA_PROVENANCE.md) connects the existing
+bounded native association validator to retained review evidence. Revalidation
+rechecks current source/graph/import/inventory bindings and recomputes associations;
+it grants no coverage, freshness or routing authority. Country-scale association
+production and the original Milestone 4 acceptance matrix remain open.
+
 ## Milestone 4 source inventory slice — 1 December 2026
 
 The [streaming source inventory](STREAMING_HAZARD_INVENTORY.md) supplies aggregate
