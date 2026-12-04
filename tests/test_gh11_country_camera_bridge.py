@@ -1,6 +1,9 @@
 """Registered app connection on retained graph; fresh native and refusal controls."""
 import copy
 import json
+import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -9,7 +12,16 @@ import pytest
 
 from prototypes.graphhopper11.country_camera_bridge import RegisteredCountryCameraBridge
 from prototypes.graphhopper11.isolated_app import build_manifest, Refused, PolicyRefused
-from voyagr.services.routing.gh11_preview import install_registered_preview, maybe_registered_preview
+# Load the real guarded module without running voyagr.services.__init__, which
+# initializes unrelated production configuration/engine dependencies. The native
+# workflow deliberately installs only pytest and Flask. Full-package handler
+# integration remains covered by test_gh11_route_handler.py in backend CI.
+_HANDLER_PATH = Path(__file__).resolve().parents[1] / 'voyagr/services/routing/gh11_preview.py'
+_SPEC = importlib.util.spec_from_file_location('gh11_country_guarded_handler', _HANDLER_PATH)
+_HANDLER = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_HANDLER)
+install_registered_preview = _HANDLER.install_registered_preview
+maybe_registered_preview = _HANDLER.maybe_registered_preview
 from test_gh11_camera_association import native_camera  # noqa: F401
 
 
@@ -242,3 +254,23 @@ def test_oversized_registry_refuses_before_context(tmp_path):
     with pytest.raises(Refused, match='file_limit'):
         RegisteredCountryCameraBridge(manifest, isolated=True, expected=dict(
             source_sha256='a'*64, config_sha256='c'*64, graph_version='b'*64))
+
+
+def test_native_collection_does_not_initialize_production_services():
+    script = """
+import importlib.abc
+import sys
+class NoProductionImports(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in ('dotenv', 'requests', 'voyagr.services', 'voyagr.config'):
+            raise ImportError('Production dependency imported: ' + fullname)
+sys.meta_path.insert(0, NoProductionImports())
+sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, sys.argv[2])
+import test_gh11_country_camera_bridge
+assert callable(test_gh11_country_camera_bridge.install_registered_preview)
+"""
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run([sys.executable, '-I', '-c', script, str(root), str(root / 'tests')],
+                            capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
