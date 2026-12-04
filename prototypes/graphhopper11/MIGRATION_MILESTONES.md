@@ -781,3 +781,18 @@ source validator. Matches remain observations: import lineage, parent extraction
 coverage, freshness and traversal are unverified; routing permissions stay false.
 Native regression uses small synthetic graphs. Owner UK execution remains pending;
 no VPS commands, graph writes, deployment or general eligibility are authorized here.
+
+## Selected UK traversal evidence and app adapter — 4 December 2026
+
+The [owner-reported country evidence](UK_COUNTRY_CAMERA_EVIDENCE.md) records two
+opposite selected camera associations and four primary/alternative traversal checks
+on the retained 10,879,324-edge UK graph. Each returned one 0.310148 km compliant
+candidate with zero forbidden traversals and input identities revalidated. This is
+selected engine evidence, not coverage, freshness or app/phone acceptance.
+
+The [registered country camera bridge](REGISTERED_COUNTRY_CAMERA_BRIDGE.md) connects
+a fresh selected-way scan and baseline/exclusion work to the existing guarded app
+request/response validators. Its native Flask/restore tests use small synthetic
+graphs. No owner-country app run, server installation, cache activation, arbitrary
+journey permission or navigation is included. Broad Milestone 3 and Milestone 4
+remain open; this does not add a new milestone or require more route-count hunting.

@@ -123,6 +123,7 @@ jobs:
           tests/test_gh11_camera_provenance.py
           tests/test_gh11_hazard_inventory.py
           tests/test_gh11_coverage_evidence.py
+          tests/test_gh11_country_camera_bridge.py
           tests/test_gh11_country_camera_pilot.py
           tests/test_gh11_camera_association.py
           tests/test_gh11_crossing_association.py
