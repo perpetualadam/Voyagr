@@ -796,3 +796,14 @@ request/response validators. Its native Flask/restore tests use small synthetic
 graphs. No owner-country app run, server installation, cache activation, arbitrary
 journey permission or navigation is included. Broad Milestone 3 and Milestone 4
 remain open; this does not add a new milestone or require more route-count hunting.
+
+## Owner country-adapter acceptance and browser preparation — 4 December 2026
+
+The [owner report](UK_COUNTRY_CAMERA_EVIDENCE.md) closes the selected in-process
+UK adapter/restore/refusal slice at `87a5f921`: five checks passed with no navigation
+or service activation. It does not establish general app, browser or phone acceptance.
+The [explicit country browser factory](COUNTRY_BROWSER_ACCEPTANCE.md) reuses the
+isolated viewer and full-request protocol, retaining auth/origin/refusal checks and
+country cache bypass. Chromium regression uses small synthetic graphs only. Owner
+UK browser staging/acceptance remains pending; this adds no new milestone and
+closes neither broad Milestone 3 nor general Milestone 4 coverage.

@@ -6,9 +6,10 @@ mechanism from the small-source import bridge: the 512-edge source inventory lim
 is unchanged. Production defaults, listeners and navigation are unchanged.
 
 The [owner-reported UK evidence](UK_COUNTRY_CAMERA_EVIDENCE.md) establishes selected
-engine observations/traversals on the retained country graph. The new bridge has
-synthetic native/Flask regression only; the owner has not run this adapter, its saved
-references or an updated UK browser/phone against that graph.
+engine observations/traversals on the retained country graph. The original bridge
+at commit `87a5f921` also passed the owner's selected in-process
+Flask/restore/refusal acceptance, recorded in that evidence document. Updated UK
+browser/phone acceptance remains unperformed.
 
 ## Explicit operator construction
 
@@ -79,10 +80,10 @@ profiles remain refused by the registered app contract. No fallback engine runs.
 
 This conservative bridge repeatedly hashes the graph and refreshes selected native
 proof. It also runs separate baseline/excluded Java queries; it has no country-scale
-latency/concurrency acceptance or service capacity claim. Do not deploy it or run an
-owner-country application acceptance until the source/registry/factory and resource
-window are separately reviewed. The owner diagnostics already recorded do not
-constitute this new acceptance. Later performance/phone/rollback milestones remain.
+latency/concurrency acceptance or service capacity claim. The owner accepted one
+selected in-process run at `87a5f921`. A browser/socket service is separate from
+that result; the new factory and tests activate no owner service automatically.
+Later performance/phone/rollback milestones remain open.
 
 The normal legacy `avoid_cameras` switch can select speed, red-light and other
 camera categories together. This bridge must refuse that combined mandatory policy;
