@@ -771,3 +771,13 @@ production and the original Milestone 4 acceptance matrix remain open.
 The [streaming source inventory](STREAMING_HAZARD_INVENTORY.md) supplies aggregate
 observations only. It does not establish country-scale association, trusted coverage
 or routing eligibility, and does not close the original acceptance matrix.
+
+## Milestone 4 selected country-graph pilot — 4 December 2026
+
+The [read-only camera pilot](COUNTRY_CAMERA_PILOT.md) scans selected OSM way IDs on
+an existing graph and compares bounded explicit source relations with native edge
+geometry/direction. It does not require importing the country graph into the small
+source validator. Matches remain observations: import lineage, parent extraction,
+coverage, freshness and traversal are unverified; routing permissions stay false.
+Native regression uses small synthetic graphs. Owner UK execution remains pending;
+no VPS commands, graph writes, deployment or general eligibility are authorized here.
