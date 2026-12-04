@@ -771,3 +771,28 @@ production and the original Milestone 4 acceptance matrix remain open.
 The [streaming source inventory](STREAMING_HAZARD_INVENTORY.md) supplies aggregate
 observations only. It does not establish country-scale association, trusted coverage
 or routing eligibility, and does not close the original acceptance matrix.
+
+## Milestone 4 selected country-graph pilot — 4 December 2026
+
+The [read-only camera pilot](COUNTRY_CAMERA_PILOT.md) scans selected OSM way IDs on
+an existing graph and compares bounded explicit source relations with native edge
+geometry/direction. It does not require importing the country graph into the small
+source validator. Matches remain observations: import lineage, parent extraction,
+coverage, freshness and traversal are unverified; routing permissions stay false.
+Native regression uses small synthetic graphs. Owner UK execution remains pending;
+no VPS commands, graph writes, deployment or general eligibility are authorized here.
+
+## Selected UK traversal evidence and app adapter — 4 December 2026
+
+The [owner-reported country evidence](UK_COUNTRY_CAMERA_EVIDENCE.md) records two
+opposite selected camera associations and four primary/alternative traversal checks
+on the retained 10,879,324-edge UK graph. Each returned one 0.310148 km compliant
+candidate with zero forbidden traversals and input identities revalidated. This is
+selected engine evidence, not coverage, freshness or app/phone acceptance.
+
+The [registered country camera bridge](REGISTERED_COUNTRY_CAMERA_BRIDGE.md) connects
+a fresh selected-way scan and baseline/exclusion work to the existing guarded app
+request/response validators. Its native Flask/restore tests use small synthetic
+graphs. No owner-country app run, server installation, cache activation, arbitrary
+journey permission or navigation is included. Broad Milestone 3 and Milestone 4
+remain open; this does not add a new milestone or require more route-count hunting.

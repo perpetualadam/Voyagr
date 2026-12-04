@@ -990,6 +990,32 @@ public class ReadOnlyRouteRegression {
         return result;
     }
 
+    static Map<String,Object> selectedWayInventory(GraphHopper hopper,JsonNode options) {
+        require(options.isObject() && options.size()==1 && options.path("way_ids").isArray(),"selected-way options");
+        var ids=options.get("way_ids");
+        require(ids.size()>0 && ids.size()<=64,"selected-way count");
+        Set<Integer> selected=new TreeSet<>();
+        for(var id:ids) {
+            require(id.isIntegralNumber() && id.canConvertToInt() && id.intValue()>0,"selected-way ID");
+            require(selected.add(id.intValue()),"duplicate selected-way ID");
+        }
+        require(hopper.getBaseGraph().getEdges()<=20000000,"selected-way graph scan budget");
+        var way=hopper.getEncodingManager().getIntEncodedValue("osm_way_id");
+        List<Map<String,Object>> rows=new ArrayList<>();int scanned=0,points=0;
+        var edges=hopper.getBaseGraph().getAllEdges();
+        while(edges.next()) {
+            scanned++;
+            if(!selected.contains(edges.get(way)))continue;
+            require(rows.size()<512,"selected-way edge budget");
+            var shape=edges.fetchWayGeometry(FetchMode.ALL);points+=shape.size();
+            require(points<=4096,"selected-way geometry budget");
+            List<List<Double>> geometry=new ArrayList<>();
+            for(int i=0;i<shape.size();i++)geometry.add(List.of(shape.getLon(i),shape.getLat(i)));
+            rows.add(Map.of("edge_key",edges.getEdgeKey(),"osm_way_id",edges.get(way),"geometry",geometry));
+        }
+        return Map.of("selected_way_ids",selected,"scanned_edges",scanned,"scan_complete",true,"rows",rows);
+    }
+
     public static void main(String[] args) throws Exception {
         require(args.length==3,"expected config, existing graph and fixture JSON");
         var root=new ObjectMapper(new YAMLFactory()).readTree(new File(args[0]));
@@ -998,9 +1024,12 @@ public class ReadOnlyRouteRegression {
             .putObject("datareader.file","");
         var fixture=Jackson.newObjectMapper().readTree(new File(args[2]));
         var tests=fixture.path("cases");
+        boolean selectedOnly=fixture.has("audit_selected_ways");
         boolean inventoryOnly=fixture.has("audit_index_inventory");
         boolean geometryOnly=fixture.has("audit_index_geometry");
-        if(geometryOnly) {
+        if(selectedOnly) {
+            require(fixture.isObject() && fixture.size()==2 && tests.isArray() && tests.isEmpty(),"selected-way audit must be separate from routing");
+        } else if(geometryOnly) {
             require(fixture.isObject() && fixture.size()==2 && tests.isArray() && tests.isEmpty(),"geometry audit must be separate from routing");
             var options=fixture.get("audit_index_geometry");
             require(options.isObject() && options.size()==2,"invalid geometry audit options");
@@ -1020,6 +1049,13 @@ public class ReadOnlyRouteRegression {
             long start=System.nanoTime();
             require(hopper.load(),"existing graph unavailable; import forbidden");
             double loadMs=(System.nanoTime()-start)/1e6;
+            if(selectedOnly) {
+                var observation=selectedWayInventory(hopper,fixture.get("audit_selected_ways"));
+                System.out.println("VOYAGR_GH11_REGRESSION "+new ObjectMapper().writeValueAsString(Map.of(
+                    "engine_version",Constants.VERSION,"audit_only",true,"selected_way_inventory",observation,
+                    "navigation_allowed",false,"production_migration","NO_GO")));
+                return;
+            }
             if(geometryOnly) {
                 var options=fixture.get("audit_index_geometry");
                 var observation=observeIndexGeometry(hopper,options.get("edge_limit").intValue(),options.get("sample_limit").intValue());
