@@ -312,6 +312,10 @@ unit evidence only. No unsafe route can be made navigable by the strict Start UI
 
 ## 4. Expanded hazard and route coverage — PENDING
 
+The first interface slice is [association/coverage evidence](COVERAGE_EVIDENCE.md).
+It validates declarations and bindings only, grants no execution authority and
+does not close the acceptance rows below.
+
 - [ ] Test opposite direction, wrong carriageway, parallel roads and junctions.
 - [ ] Test missing/stale/ambiguous association evidence and graph rebuild IDs.
 - [ ] Test 3/2/1/0 compliant outcomes, every leg and deviation request.
