@@ -100,6 +100,15 @@ def test_real_country_request_profiles_fresh_work_and_restores_all_methods(count
     assert report['forbidden_traversals'] == 0 and report['candidate_count'] >= 1
     assert report['policy_and_route_s'] > 0
     assert len(report['native_reported_timings']) == 2
+    assert len(report['scan_native_reported_timings']) == 1
+    assert report['native_phase_timings_available'] is True
+    for row in report['native_reported_timings'] + report['scan_native_reported_timings']:
+        assert row['native_phase_timings_ms']['main_to_report_ms'] >= row['graph_load_ms'] >= 0
+        assert row['transport_wrapper_wall_s'] >= row['native_phase_timings_ms']['main_to_report_ms'] / 1000
+    assert all(len(row['association_query_ms']) == 2 for row in report['native_reported_timings'])
+    for row in report['native_reported_timings']:
+        assert all(value is not None and value >= 0 for value in row['association_query_ms'])
+        assert row['native_phase_timings_ms']['associations_ms'] + .01 >= sum(row['association_query_ms'])
     assert all(row['graph_load_ms'] >= 0 for row in report['native_reported_timings'])
     assert sum(row['calls'] for row in report['timings'] if row['operation'] == 'native_identity_revalidation') > 1
     assert report['navigation_allowed'] is False and report['production_migration'] == 'NO_GO'
@@ -130,3 +139,46 @@ def test_equivalent_comparison_does_not_assert_a_speedup():
     result = compare_profiles(source, compiled, 1)
     assert result['observed_request_delta_s'] == -2
     assert result['representative_latency_or_capacity_proven'] is False
+
+
+
+def test_native_phase_metrics_are_bounded_diagnostics_not_private_payload():
+    recorder = Timings()
+    raw = dict(graph_load_ms=10, cases=[dict(query_ms=3)], associations=[dict(query_ms=100)],
+               native_phase_timings_ms=dict(main_to_report_ms=200, graph_load_ms=10,
+                                           config_fixture_ms=float('nan'), private_payload='must not print'))
+    result = recorder.native_metrics(raw, .3)
+    assert result['association_query_ms'] == [100] and result['case_query_ms'] == [3]
+    assert result['native_phase_timings_ms'] == dict(main_to_report_ms=200, graph_load_ms=10, config_fixture_ms=None)
+    assert result['outside_main_to_report_s'] == .1
+    assert 'must not print' not in json.dumps(result)
+    assert math.isnan(raw['native_phase_timings_ms']['config_fixture_ms'])
+
+
+@pytest.mark.parametrize('wire', [b'not a report', b'VOYAGR_GH11_REGRESSION not json', b'VOYAGR_GH11_REGRESSION []',
+                                  b'VOYAGR_GH11_REGRESSION {}\nVOYAGR_GH11_REGRESSION {}'])
+def test_missing_scan_telemetry_never_changes_transport_result(wire):
+    worker = Mock()
+    original = dict(returncode=0, reason=None, output=wire)
+    execute = Mock(return_value=original)
+    worker.execute = execute
+    recorder = Timings()
+    with recorder.wrap(worker, 'execute', 'scan', scan_report=True):
+        assert worker.execute('command', timeout=120) is original
+    assert recorder.scan_reports == [] and worker.execute is execute
+    execute.assert_called_once_with('command', timeout=120)
+
+
+def test_scan_telemetry_is_separate_and_preserves_native_output():
+    worker = Mock()
+    raw = dict(graph_load_ms=20, audit_only=True, native_phase_timings_ms=dict(
+        selected_inventory_ms=30, main_to_report_ms=70))
+    wire = b'VOYAGR_GH11_REGRESSION ' + json.dumps(raw).encode()
+    original = dict(returncode=0, reason=None, output=wire)
+    worker.execute = Mock(return_value=original)
+    recorder = Timings()
+    with recorder.wrap(worker, 'execute', 'scan', scan_report=True):
+        assert worker.execute() is original
+    assert recorder.native_reports == [] and len(recorder.scan_reports) == 1
+    assert recorder.scan_reports[0]['native_phase_timings_ms']['selected_inventory_ms'] == 30
+    assert original['output'] is wire

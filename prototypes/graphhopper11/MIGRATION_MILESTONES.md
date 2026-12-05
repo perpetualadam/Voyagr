@@ -871,3 +871,17 @@ request-local full boundary hashes and intermediate metadata/memory drift checks
 It is explicitly opt-in, requires read-only mounts in the owner CLI and preserves
 fresh camera scans and route validators. See the performance protocol. Its country
 result is still pending; no new milestone or production migration is introduced.
+
+
+## Request-local UK result and remaining phase attribution — 5 December 2026
+
+The owner observed equivalent selected routes in 23.635870s compiled-strict and
+16.495700s request-scoped, with read-only mounts verified, four full native checks,
+20 metadata checks and the original scan/query/validation counts preserved. This
+is a one-sample result with order/cache bias, not a capacity or production gate.
+
+Next, finer native association/setup and scan-hash/process/matching timings break
+down the remaining 6.349887s Java-batch and 5.625176s selected-scan phases. Final-case
+query milliseconds alone omit association-control work. These additions retain
+all work and make no further speedup claim; the next optimization follows that
+measurement within the existing performance milestone. Services remain unchanged.

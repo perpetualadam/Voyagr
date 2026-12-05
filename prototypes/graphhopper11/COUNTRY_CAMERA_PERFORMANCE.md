@@ -76,7 +76,7 @@ remain false and production migration remains NO_GO.
 
 The owner's first profile measured 39.163766s policy-plus-route time, dominated by
 16.041088s in Java batches, 11.994532s in identity checks and 11.110804s in the
-selected-way scan. Engine-reported queries totalled about 81ms and graph loads
+selected-way scan. Engine-reported final-case queries totalled about 81ms and graph loads
 about 1.227s. This identifies Java launch overhead as the first experiment without
 claiming which unmeasured part is compilation.
 
@@ -170,3 +170,42 @@ changed-then-restored content: no successful route response escapes. Native
 fixtures test real JVMs/validators with writable fault-injection files; the CLI's
 actual read-only guard is checked separately. Retained-country latency for this
 mode remains pending the owner comparison. No running service is updated.
+
+
+## Remaining Java/scan breakdown
+
+The [owner request-identity comparison](UK_COUNTRY_CAMERA_EVIDENCE.md#retained-country-request-identity-comparison--5-december-2026)
+returned equivalent selected routes in 23.635870s strict and 16.495700s scoped,
+with full native checks reducing from 12 to four and 20 intermediate metadata
+checks. This is one read-only comparison, not a performance/capacity gate pass.
+Remaining measured Java/scan totals do not identify a pure startup or loop cost.
+
+The same one-shot comparison now adds diagnostic wall spans for the pilot's graph
+hashing, artifact hashing, native subprocess and source matching. The profiler
+wraps only the pilot module's helper aliases inside its separate single-process
+scope and restores them afterward; all original arguments, outputs and validators
+are retained. No hash/scan/query is removed, batched or cached by this change.
+
+The Java runner additionally reports config/fixture parsing, GraphHopper
+construction/init, graph load, anchor setup, association controls, route-case work,
+selected inventory traversal and main-entry-to-report timings. Final-case and
+association `query_ms` values are listed separately. The selected inventory's
+existing data schema is unchanged, and these timings do not enter the pilot's
+association-proof identity. Existing audits and routing permissions are unchanged.
+
+`outside_main_to_report_s` is transport-wrapper wall time minus native main-entry
+through report assembly. It includes work outside those boundaries: Python
+transport/compiled-artifact checks, JVM bootstrap/class loading before main,
+serialization, shutdown and close. It is **not** an isolated JVM-startup timer.
+Native phase times are observations, not acceptance authority or additive to parent
+wall spans. Missing/malformed diagnostic fields are omitted/marked unavailable;
+they do not substitute for native routing validation. Profile summaries state
+whether the detailed timings were available.
+
+The next owner run uses the same compiled-strict/scoped comparison with this finer
+breakdown. If association/setup dominates, evaluate amortizing duplicate setup
+while retaining separate baseline/excluded requests and validators. If scan hashing
+dominates, evaluate sharing the already-verified request boundary under the same
+read-only contract rather than skipping the inventory traversal. If traversal or
+other costs dominate, target that measured component. No such further optimization
+or country speedup has been implemented or accepted by these timing additions.

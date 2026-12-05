@@ -232,3 +232,37 @@ Repeated identity checking became the largest compiled-mode hotspot at 11.941993
 The next explicit experiment is request-local duplicate hashing reduction, retaining
 full before/after hashes and drift checks. No country result for that experiment
 has been observed yet; see the performance protocol.
+
+
+## Retained-country request-identity comparison — 5 December 2026
+
+Owner command pinned `a43deaedb3140837406a7c8a4e370e85359395c9`; retained report:
+`/opt/voyagr-gh11-identity-profile-PyC8Afxd/profile.json`. The terminal summary
+reported `PASS_REQUEST_IDENTITY_COMPARISON`, verified read-only input mounts and
+equivalent selected routes. As with prior runs, this is an owner transcript without
+independent retrieval or a full-report checksum.
+
+| Metric | Compiled strict | Compiled request-local |
+| --- | ---: | ---: |
+| Policy (seconds) | 3.907775 | 1.996268 |
+| Route (seconds) | 19.728095 | 14.499432 |
+| Policy plus route (seconds) | 23.635870 | 16.495700 |
+| Full native checks for policy/route | 12 | 4 |
+| Request metadata checks | 0 | 20 |
+| Exclusive full native hashing (seconds) | 11.415266 | 3.771157 |
+| Exclusive Java batches (seconds) | 6.717375 | 6.349887 |
+| Exclusive selected-way scan (seconds) | 5.486839 | 5.625176 |
+
+Observed request saving was 7.140170s (about 30%). Compilation took 6.360956s;
+complete compiled preparation was 6.590912s, separately from request time. Both
+modes retained two fresh route batches, one selected-way scan and two independent
+validations, returning the same 0.310148 km candidate with zero forbidden traversals.
+Navigation stayed disabled and production migration NO_GO. The comparison explicitly
+disclosed order/cache/load bias and does not establish representative latency,
+capacity, all mutation threats or an update to the running viewer.
+
+The remaining largest measured phases were Java batches (6.349887s) and the
+selected-way scan (5.625176s). The prior `case_query_ms` observations cover final
+route cases, not association-control queries or all startup/setup. The next
+breakdown adds those controls, native initialization and scan substeps; it does not
+yet establish an additional speedup or justify removing any checks.

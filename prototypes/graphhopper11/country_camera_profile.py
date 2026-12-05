@@ -21,6 +21,7 @@ class Timings:
         self.rows = {}
         self.stack = []
         self.native_reports = []
+        self.scan_reports = []
 
     @contextmanager
     def measure(self, label):
@@ -45,20 +46,27 @@ class Timings:
             row['exclusive_s'] += max(0.0, elapsed - frame[1])
 
     @contextmanager
-    def wrap(self, owner, name, label, *, native_report=False):
+    def wrap(self, owner, name, label, *, native_report=False, scan_report=False):
         original = getattr(owner, name)
         had_instance_value = name in vars(owner)
         instance_value = vars(owner).get(name)
 
         def measured(*args, **kwargs):
+            wall_started = self.clock() if native_report or scan_report else None
             with self.measure(label):
                 result = original(*args, **kwargs)
             if native_report:
-                def metric(value):
-                    return value if type(value) in (int, float) and math.isfinite(value) and value >= 0 else None
-                self.native_reports.append(dict(
-                    phase=self.phase, graph_load_ms=metric(result.get('graph_load_ms')),
-                    case_query_ms=[metric(row.get('query_ms')) for row in result.get('cases', [])]))
+                self.native_reports.append(self.native_metrics(result, self.clock() - wall_started))
+            elif scan_report:
+                # Read a separate diagnostic view; never alter transport output or
+                # replace the pilot's own parser/validators or return value.
+                try:
+                    lines = [line[len(b'VOYAGR_GH11_REGRESSION '):] for line in result['output'].splitlines()
+                             if line.startswith(b'VOYAGR_GH11_REGRESSION ')]
+                    if len(lines) == 1:
+                        self.scan_reports.append(self.native_metrics(json.loads(lines[0]), self.clock() - wall_started))
+                except (KeyError, TypeError, ValueError, UnicodeError, AttributeError):
+                    pass  # Missing diagnostics grant no routing authority.
             return result
 
         setattr(owner, name, measured)
@@ -69,6 +77,23 @@ class Timings:
                 setattr(owner, name, instance_value)
             else:
                 delattr(owner, name)
+
+    def native_metrics(self, result, wall_s):
+        def metric(value):
+            return value if type(value) in (int, float) and math.isfinite(value) and value >= 0 else None
+        row = dict(phase=self.phase, graph_load_ms=metric(result.get('graph_load_ms')),
+                   case_query_ms=[metric(case.get('query_ms')) for case in result.get('cases', [])])
+        if 'associations' in result:
+            row['association_query_ms'] = [metric(case.get('query_ms')) for case in result['associations']]
+        phases = result.get('native_phase_timings_ms')
+        if isinstance(phases, dict):
+            allowed = ('config_fixture_ms', 'hopper_init_ms', 'graph_load_ms', 'anchor_setup_ms',
+                       'associations_ms', 'route_cases_ms', 'selected_inventory_ms', 'main_to_report_ms')
+            row['native_phase_timings_ms'] = {key: metric(phases[key]) for key in allowed if key in phases}
+            row['transport_wrapper_wall_s'] = round(wall_s, 6)
+            inside = metric(phases.get('main_to_report_ms'))
+            row['outside_main_to_report_s'] = round(wall_s - inside / 1000, 6) if inside is not None else None
+        return row
 
     def report(self):
         return [dict(phase=phase, operation=operation, **{
@@ -110,6 +135,13 @@ def profile_app(app, *, password, case_id):
             (bridge._native, '_execute', 'java_route_batch', True),
         ):
             contexts.enter_context(recorder.wrap(owner, name, label, native_report=native))
+        # These module aliases are used only by the pilot. Restore all wrappers
+        # before returning; this profiler runs in a separate one-shot process.
+        from prototypes.graphhopper11 import country_camera_pilot as pilot
+        for name, label in (('graph_files', 'scan_graph_hashes'), ('digest', 'scan_artifact_hashes'),
+                            ('match_selected_inventory', 'scan_source_matching')):
+            contexts.enter_context(recorder.wrap(pilot, name, label))
+        contexts.enter_context(recorder.wrap(pilot, 'bounded_process', 'scan_native_process', scan_report=True))
         cases = call('case_inventory', 'GET', '/api/prototype/cases')
         versions = call('versions', 'GET', '/api/prototype/versions')
         body = dict(case_id=case_id, app_request=cases['case_requests'][case_id], **{
@@ -140,6 +172,14 @@ def profile_app(app, *, password, case_id):
                 identity_verification_counts=identity_counts, request_identity_scope=scoped,
                 policy_and_route_s=round(phases['policy'] + phases['route'], 6),
                 timings=rows, counts=counts, native_reported_timings=recorder.native_reports,
+                scan_native_reported_timings=recorder.scan_reports,
+                native_phase_timings_available=(len(recorder.native_reports) == 2 and len(recorder.scan_reports) == 1
+                    and all(all(row.get('native_phase_timings_ms', {}).get(key) is not None for key in required)
+                            for rows, required in (
+                                (recorder.native_reports, ('config_fixture_ms', 'hopper_init_ms', 'graph_load_ms',
+                                    'anchor_setup_ms', 'associations_ms', 'route_cases_ms', 'main_to_report_ms')),
+                                (recorder.scan_reports, ('config_fixture_ms', 'hopper_init_ms', 'graph_load_ms',
+                                    'selected_inventory_ms', 'main_to_report_ms'))) for row in rows)),
                 case_id=case_id, request_sha256=version(body['app_request']),
                 candidate_count=len(result['candidates']),
                 comparable_route_sha256=version([{key: row.get(key) for key in (
