@@ -78,3 +78,22 @@ It hashes the pinned UK parent, runs the bounded export in a new directory and
 prints the source assessment. Send that result before considering any import.
 A BLOCKED assessment is retained evidence of a specific dependency, not a request
 to weaken the regional gate or start another unrelated topology investigation.
+
+## Empty-stderr failure diagnostics
+
+The owner's first UK attempt at `/opt/voyagr-gh11-region-source-PV8uyjvr` failed
+during extraction with `osmium_failed_or_resource_limit`; stderr was empty. That
+attempt did not retain the return code, so it establishes neither OOM nor a tool
+bug. No graph import or source assessment occurred.
+
+Each subprocess now retains `last-process.json` even when stderr is empty, with
+PID, wall timestamps/duration, observed/final return code, terminating signal,
+controller timeout/output/start failure reason, cleanup action and output sizes.
+CPU deltas and cumulative child max RSS are recorded with their units/scope; max
+RSS is not misreported as a per-command peak. The sanitized diagnostic is also
+included in the failure receipt and CLI result. Signal termination alone never
+sets `oom_verified` true; kernel evidence would be needed to establish OOM.
+
+The retry keeps the 2GiB address-space, CPU, time, output, region and closure limits.
+Core dumps are disabled to prevent an additional unbounded diagnostic artifact.
+It creates a new private export directory and leaves the first attempt intact.

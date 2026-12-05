@@ -128,21 +128,30 @@ def child_limits():
     os.nice(10)
     resource.setrlimit(resource.RLIMIT_AS, (2 * 1024**3, 2 * 1024**3))
     resource.setrlimit(resource.RLIMIT_CPU, (120, 120))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
 def run(command, directory, timeout):
-    process = subprocess.Popen(command, cwd=directory, stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, preexec_fn=child_limits,
-        env={'PATH':os.defpath, 'LANG':'C.UTF-8', 'TZ':'UTC', 'HOME':str(directory), 'TMPDIR':str(directory)})
+    process = None
     buffers = {'stdout':bytearray(), 'stderr':bytearray()}
-    deadline = time.monotonic() + timeout
+    started = time.monotonic()
+    started_epoch = time.time()
+    before_usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    controller_reason = None
+    observed_returncode = None
+    cleanup_signal_sent = False
     try:
+        process = subprocess.Popen(command, cwd=directory, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, preexec_fn=child_limits,
+            env={'PATH':os.defpath, 'LANG':'C.UTF-8', 'TZ':'UTC', 'HOME':str(directory), 'TMPDIR':str(directory)})
+        deadline = started + timeout
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ, 'stdout')
             selector.register(process.stderr, selectors.EVENT_READ, 'stderr')
             while selector.get_map():
                 if time.monotonic() >= deadline:
-                    raise ExportRefused('process_timeout')
+                    controller_reason = 'process_timeout'
+                    raise ExportRefused(controller_reason)
                 for key, _ in selector.select(min(.2, max(0, deadline-time.monotonic()))):
                     chunk = os.read(key.fd, 65536)
                     if not chunk:
@@ -150,21 +159,50 @@ def run(command, directory, timeout):
                     else:
                         buffers[key.data].extend(chunk)
                         if len(buffers[key.data]) > (MAX_BYTES if key.data == 'stdout' else 65536):
-                            raise ExportRefused('process_output_budget')
+                            controller_reason = 'process_output_budget'
+                            raise ExportRefused(controller_reason)
             process.wait(timeout=max(.01, deadline-time.monotonic()))
+        observed_returncode = process.returncode
         if process.returncode != 0:
             raise ExportRefused('osmium_failed_or_resource_limit')
         return bytes(buffers['stdout']), bytes(buffers['stderr'])
     except subprocess.TimeoutExpired:
-        raise ExportRefused('process_timeout') from None
+        controller_reason = 'process_timeout'
+        raise ExportRefused(controller_reason) from None
+    except (OSError, subprocess.SubprocessError):
+        controller_reason = 'process_start_or_transport_failed'
+        raise ExportRefused(controller_reason) from None
     finally:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        process.wait()
-        process.stdout.close(); process.stderr.close()
+        if process is not None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+                cleanup_signal_sent = True
+            except ProcessLookupError:
+                pass
+            process.wait()
+            process.stdout.close(); process.stderr.close()
+        usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+        returncode = process.returncode if process is not None else None
+        termination_signal = None
+        if returncode is not None and returncode < 0:
+            try:
+                termination_signal = signal.Signals(-returncode).name
+            except ValueError:
+                termination_signal = 'UNKNOWN_SIGNAL'
+        operation = command[1] if len(command) > 1 and command[1] in ('--version','extract','getparents','getid') else 'subprocess'
+        diagnostic = dict(operation=operation, pid=process.pid if process is not None else None,
+            started_at_epoch=started_epoch, finished_at_epoch=time.time(), returncode=returncode,
+            observed_returncode_before_cleanup=observed_returncode, termination_signal=termination_signal,
+            controller_reason=controller_reason, cleanup_signal_sent=cleanup_signal_sent,
+            elapsed_s=round(time.monotonic()-started, 6), stdout_bytes=len(buffers['stdout']),
+            stderr_bytes=len(buffers['stderr']),
+            child_user_cpu_s=round(usage.ru_utime-before_usage.ru_utime, 6),
+            child_system_cpu_s=round(usage.ru_stime-before_usage.ru_stime, 6),
+            children_cumulative_maxrss=usage.ru_maxrss,
+            maxrss_units='KiB_on_Linux_cumulative_not_per_command', oom_verified=False,
+            child_address_space_bytes=2*1024**3, child_cpu_seconds=120, child_core_bytes=0)
         (Path(directory)/'last-process.stderr').write_bytes(bytes(buffers['stderr'][:65536]))
+        (Path(directory)/'last-process.json').write_text(json.dumps(diagnostic, sort_keys=True))
 
 
 def screen(path, bounds):
@@ -294,15 +332,20 @@ def export_region(*, parent, parent_sha256, output_parent, bounds, osmium=None, 
             observer_sha256=observer['sha256'], executions=executions, source_assessment=assessment,
             limits=dict(closure_rounds=MAX_ROUNDS, source_bytes=MAX_BYTES, retained_objects=MAX_OBJECTS,
                         command_wall_seconds=120, overall_wall_seconds=600, child_address_space_bytes=2*1024**3,
-                        child_cpu_seconds=120, child_nice_increment=10),
+                        child_cpu_seconds=120, child_nice_increment=10, child_core_bytes=0),
             native_association_verified=False, graph_import_performed=False, routing_allowed=False,
             navigation_allowed=False, physical_coverage='UNVERIFIED', production_migration='NO_GO')
         (directory/'export.json').write_text(json.dumps(report, sort_keys=True, indent=2))
         source.chmod(0o400)
         return directory, report
     except Exception as error:
+        diagnostic_path = directory/'last-process.json'
+        diagnostic = json.loads(diagnostic_path.read_text()) if diagnostic_path.is_file() else None
+        if isinstance(error, ExportRefused):
+            error.diagnostic = diagnostic
         (directory/'failure.json').write_text(json.dumps(dict(status='REFUSED_REGION_EXPORT', error_type=type(error).__name__,
-            reason=str(error) if isinstance(error, ExportRefused) else 'export_failed', routing_allowed=False)))
+            reason=str(error) if isinstance(error, ExportRefused) else 'export_failed', routing_allowed=False,
+            process_diagnostic=diagnostic)))
         raise
 
 
@@ -320,7 +363,7 @@ def main():
     except Exception as error:
         print(json.dumps(dict(status='REFUSED_REGION_EXPORT', error_type=type(error).__name__,
             reason=str(error) if isinstance(error, ExportRefused) else 'export_failed', navigation_allowed=False,
-            production_migration='NO_GO')))
+            production_migration='NO_GO', process_diagnostic=getattr(error, 'diagnostic', None))))
         return 1
     summary = {key:value for key,value in report.items() if key != 'executions'}
     summary['retained_directory'] = str(directory)

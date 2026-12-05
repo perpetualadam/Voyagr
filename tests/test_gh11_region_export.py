@@ -213,3 +213,49 @@ def test_real_changed_child_refuses_success_receipt(tmp_path, osmium, monkeypatc
         export.export_region(parent=parent, parent_sha256=export.identity(parent)['sha256'], output_parent=tmp_path,
                              bounds=BOUNDS, osmium=osmium)
     assert not list(tmp_path.glob('gh11-region-export-*/export.json'))
+
+
+@pytest.mark.parametrize('mode,code,signal_name', [('exit',42,None), ('signal',-15,'SIGTERM')])
+def test_empty_stderr_failure_retains_exit_status(tmp_path, mode, code, signal_name):
+    program = 'raise SystemExit(42)' if mode == 'exit' else 'import os,signal; os.kill(os.getpid(),signal.SIGTERM)'
+    with pytest.raises(export.ExportRefused, match='osmium_failed_or_resource_limit'):
+        export.run([sys.executable,'-c',program], tmp_path, 5)
+    report = json.loads((tmp_path/'last-process.json').read_text())
+    assert report['returncode'] == report['observed_returncode_before_cleanup'] == code
+    assert report['termination_signal'] == signal_name
+    assert type(report['pid']) is int and report['pid'] != os.getpid()
+    assert report['started_at_epoch'] > 0 and report['finished_at_epoch'] > 0
+    assert report['stderr_bytes'] == 0 and report['controller_reason'] is None
+    assert report['oom_verified'] is False
+
+
+def test_controller_timeout_is_not_reported_as_external_oom(tmp_path):
+    with pytest.raises(export.ExportRefused, match='process_timeout'):
+        export.run([sys.executable,'-c','import time; time.sleep(10)'], tmp_path, .1)
+    report = json.loads((tmp_path/'last-process.json').read_text())
+    assert report['controller_reason'] == 'process_timeout'
+    assert report['cleanup_signal_sent'] is True and report['termination_signal'] == 'SIGKILL'
+    assert report['oom_verified'] is False
+
+
+def test_child_core_dumps_disabled_without_relaxing_existing_limits(tmp_path):
+    stdout,_ = export.run([sys.executable,'-c',
+        'import resource,json; print(json.dumps([resource.getrlimit(v) for v in (resource.RLIMIT_CORE,resource.RLIMIT_AS,resource.RLIMIT_CPU)]))'],tmp_path,5)
+    assert json.loads(stdout) == [[0,0],[2*1024**3,2*1024**3],[120,120]]
+
+
+def test_command_failure_diagnostic_reaches_failure_receipt(tmp_path, monkeypatch):
+    parent=tmp_path/'parent.osm'; parent.write_bytes(RAW)
+    original=export.run
+    def failure(command,directory,timeout):
+        if command[1] == '--version': return b'osmium test\n',b''
+        return original([sys.executable,'-c','raise SystemExit(23)'],directory,timeout)
+    monkeypatch.setattr(export,'run',failure)
+    with pytest.raises(export.ExportRefused) as error:
+        export.export_region(parent=parent,parent_sha256=export.identity(parent)['sha256'],output_parent=tmp_path,
+                             bounds=BOUNDS,osmium=sys.executable)
+    directory=next(tmp_path.glob('gh11-region-export-*'))
+    failure=json.loads((directory/'failure.json').read_text())
+    assert failure['process_diagnostic']['returncode'] == 23
+    assert error.value.diagnostic == failure['process_diagnostic']
+    assert not (directory/'export.json').exists()
