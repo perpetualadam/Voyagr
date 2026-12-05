@@ -1,0 +1,61 @@
+# Registered country-camera browser acceptance
+
+This adds an explicit country mode to the existing isolated viewer factory:
+`create_app(manifest, password=..., country_expected=..., isolated_country=True)`.
+Both arguments are required together; neither a URL, header nor request body can
+activate the mode. The default factory still constructs the existing local bridge.
+The factory starts no listener and does not change any VPS service or production
+configuration. A separate owner staging/listener action still needs review.
+
+## Existing controls retained
+
+Country mode constructs `RegisteredCountryCameraBridge` and its complete-request
+adapter. The existing Basic authentication, same-origin POST checks, request size
+limits, no-store headers, CSP, asset allowlist, source/code/version bindings and
+independent native result validators remain in place. The private HTTP scope
+protector remains, but the country adapter has no evidence cache and always refreshes
+native work. Secure session metadata is not a cached routing verdict.
+
+The case API supplies an operator-owned complete request with the speed-camera
+category explicitly mandatory. It does not enable the normal combined camera
+switch or claim red-light/other-camera capability. Legacy raw route/policy/restore
+shortcuts refuse with `complete_country_request_required`; only the complete
+registered request endpoints calculate or restore country previews. The existing
+viewer enforces its normal request, response, geometry and ownership contracts.
+
+## Automated evidence
+
+`browser-country-camera-acceptance.cjs` runs a new Chromium context against an
+explicit loopback origin and registered case ID (default `country_east` for the
+synthetic fixture). External origins are blocked and counted; service workers are
+blocked. It calculates through the actual complete-request endpoints backed by the
+country bridge, checks rendered geometry and selected-rule preservation, restores
+the schema-3 reference freshly, and verifies that an unsupported mandatory unpaved
+rule refuses without replacing the prior rendered inspection. Start remains disabled
+and a synthetic local-storage marker remains intact. This is not a real user's
+browser profile, PWA/offline, GPS, street map, navigation or physical phone test.
+
+Python integration measures four actual native Java route batches, two fresh
+selected-way scans and four independent result validations for calculation and
+restoration (excluding construction priming). Auth/origin, disabled legacy shortcuts
+and absent country evidence cache are checked separately. Both source way orders
+use small actual GH11.1 imports; these graphs are synthetic, not country data.
+Default viewer browser controls are rerun to protect the unchanged mode.
+
+Run `tests/test_gh11_country_browser.py` with the pinned `GH11_PROTOTYPE_JAR`,
+`GH11_BROWSER_ACCEPTANCE=1` and an available Chromium/Playwright installation.
+The backend/native selections include the guards; the browser CI selection includes
+the real Chromium test. Native/browser opt-ins that are absent explicitly skip.
+No skipped case is counted as a browser pass.
+
+## Owner boundary
+
+The [owner app-adapter result](UK_COUNTRY_CAMERA_EVIDENCE.md) used in-process Flask
+only. It does not establish this browser factory on the UK graph. The next owner
+step is a separately reviewed private browser-preview package with the pinned UK
+inputs, a distinct password and a new isolated origin/socket. Do not replace or
+restart the existing preview/production service, publish a listener or reuse a real
+browser profile as part of these tests. No owner deployment/run command is issued
+by this change. Browser/phone acceptance on the retained UK graph remains pending;
+coverage/freshness/import lineage and broader app integration remain unverified.
+Navigation/automatic selection remain false and production migration is NO_GO.

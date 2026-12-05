@@ -2,7 +2,7 @@
 
 Recorded 4 December 2026 from the owner's VPS2 terminal output. This is a transcript
 of selected diagnostics, not independent retrieval or certification of the retained
-report files. The operator has not supplied a checksum for either complete report.
+report files. The operator has not supplied checksums for the complete report files.
 No private journey/GPS data or live navigation was used.
 
 ## Pinned inputs and code
@@ -57,7 +57,43 @@ The owner-retained report is
 Coverage, freshness, import lineage and application integration remain UNVERIFIED.
 Navigation and automatic selection remain disabled; production migration is NO_GO.
 The subsequent [registered country bridge](REGISTERED_COUNTRY_CAMERA_BRIDGE.md)
-connects this mechanism to the guarded app adapter in isolated regression only.
-It has not been exercised on the owner's country graph or physical phone.
+connects this mechanism to the guarded app adapter for registered previews.
+The original bridge subsequently passed the owner in-process checks recorded below;
+physical-phone/browser acceptance remains unverified.
 This evidence does not close broad Milestone 3, the Milestone 4 matrix or later
 performance, phone and rollback milestones. No deployment/service change occurred.
+
+
+## Owner registered app-adapter result at merged commit 87a5f921
+
+The owner reported `PASS_REGISTERED_COUNTRY_APP_ADAPTER` for the same source/config/
+graph identities above, using merged code
+`87a5f921e105c84878009ec5f6d493ff456553c1`. The retained report is
+`/opt/voyagr-gh11-country-app-check-55MbEvC3/retry-import-path-cKJFYjDy/report.json`.
+
+| Check | Owner result |
+| --- | --- |
+| Guarded HTTP preview | 200; 0.310148 km |
+| Fresh saved-reference restoration | PASS; 0.310148 km |
+| Unsupported mandatory unpaved rule | 422; zero native work |
+| Unregistered origin | 422; zero native work |
+| Stale saved graph | `version_changed`; zero native work |
+
+The report counted four Java route batches and two selected-way scans, excluding
+the initial construction scan, and reported input identities revalidated. Its policy
+version was `b3cdbffde934e6f55c5e9a6f47985d9f4b79211dc4cd5da81bd9ff6a0b0d18bc`;
+registry SHA256 was `3c9ab73e926c82b09347f872070551008267139373a4504faeb27d9b59632750`;
+acceptor SHA256 was `b293e7afb26c26c83db0e59348032290e378db3f5451e8b1983c0f3ce9142da6`.
+These are transcribed report fields, not independently retrieved attestations.
+
+Two earlier wrappers failed during imports. The successful retry supplied
+`PYTHONPATH=/app` because `/accept.py` was mounted outside the package directory.
+The retry preserved the prior reports and mounted all existing inputs read-only.
+
+Scope: one fixed public journey, in-process Flask guarded handler, no listener or
+browser; restoration used a process-local reference retained in the public report,
+not device storage. Evidence caching was disabled. Coverage, freshness, import
+lineage, general app integration and browser/phone acceptance remain UNVERIFIED.
+Navigation and automatic selection remained false; production migration was NO_GO.
+The later [country browser factory/checks](COUNTRY_BROWSER_ACCEPTANCE.md) need their
+own owner acceptance; this result does not authorize a service deployment.

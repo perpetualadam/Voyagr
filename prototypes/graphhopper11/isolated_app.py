@@ -765,19 +765,28 @@ def app_preview(result):
             "scope": "selected_fixture_graph_checks_only", "production_migration": "NO_GO"}
 
 
-def create_app(manifest, *, password, java="java", timeout=60, heap_mb=512):
+def create_app(manifest, *, password, java="java", timeout=60, heap_mb=512,
+               country_expected=None, isolated_country=False):
     """Factory only: no listener starts here. Separate secret, never a UK credential."""
     if not isinstance(password, str) or len(password) < 32:
         raise ValueError("separate_strong_password_required")
-    bridge = LocalJavaBridge(manifest, java=java, timeout=timeout, heap_mb=heap_mb)
+    country_mode = country_expected is not None or isolated_country is not False
+    if country_mode:
+        if isolated_country is not True or country_expected is None:
+            raise ValueError('explicit_isolated_country_factory_required')
+        from prototypes.graphhopper11.country_camera_bridge import RegisteredCountryCameraBridge
+        bridge = RegisteredCountryCameraBridge(manifest, expected=country_expected, isolated=True, java=java)
+    else:
+        bridge = LocalJavaBridge(manifest, java=java, timeout=timeout, heap_mb=heap_mb)
     app = Flask(__name__)
     app.config.update(MAX_CONTENT_LENGTH=4096, TESTING=False)
     app.extensions["gh11_bridge"] = bridge
-    from prototypes.graphhopper11.app_request_bridge import RegisteredAppRequestBridge, public_request_template
+    from prototypes.graphhopper11.app_request_bridge import RegisteredAppRequestBridge, public_request_template, adapt_app_request
     from prototypes.graphhopper11.private_complete_cache import PrivateCompleteCache
     private_cache = PrivateCompleteCache()
     app.extensions["gh11_private_cache"] = private_cache
-    complete_bridge = RegisteredAppRequestBridge(bridge,private_cache=private_cache)
+    # Retain HTTP scope protection; country evidence itself is never cached.
+    complete_bridge = bridge.app_bridge() if country_mode else RegisteredAppRequestBridge(bridge,private_cache=private_cache)
     app.extensions["gh11_app_request_bridge"] = complete_bridge
 
     @app.before_request
@@ -824,18 +833,29 @@ def create_app(manifest, *, password, java="java", timeout=60, heap_mb=512):
 
     @app.get("/api/prototype/cases")
     def cases():
-        templates = {}
+        templates, bindings = {}, {}
         for name,case in bridge.cases.items():
             try:
                 templates[name] = public_request_template(case)
+                if country_mode:
+                    templates[name].update(avoidance_mode='mandatory', avoidance_requirements=[
+                        dict(category='speed_cameras',enabled=True,mode='mandatory')])
+                    selected = adapt_app_request(templates[name],case)['policy_request']
+                    bindings[name] = bridge.binding(name,selected)
+                else:
+                    bindings[name] = bridge.binding(name)
             except Refused:
-                pass  # Anchor-only legacy cases keep their existing preview path.
+                if country_mode:
+                    raise  # A country case cannot silently lose its required full request.
+                bindings[name] = bridge.binding(name)  # Legacy anchor-only preview.
         return jsonify(case_requests=templates, cases=list(bridge.cases), policy_categories=list(CATEGORIES), case_settings={name: bridge.settings(name) for name in bridge.cases},
-                       case_bindings={name: bridge.binding(name) for name in bridge.cases},
+                       case_bindings=bindings,
                        navigation_allowed=False)
 
     @app.post("/api/prototype/route")
     def route():
+        if country_mode:
+            return jsonify(success=False,reason='complete_country_request_required',navigation_allowed=False),422
         body = request.get_json(silent=True)
         required = {"case_id", "graph_version", "source_version", "policy_version"}
         if (not isinstance(body, dict) or not required <= set(body)
@@ -855,6 +875,8 @@ def create_app(manifest, *, password, java="java", timeout=60, heap_mb=512):
 
     @app.post("/api/prototype/policy")
     def policy_preflight():
+        if country_mode:
+            return jsonify(success=False,reason='complete_country_request_required',navigation_allowed=False),422
         body = request.get_json(silent=True)
         required = {'case_id', 'graph_version', 'source_version', 'policy_version'}
         if not isinstance(body, dict) or set(body) not in (required | {'policy_request'}, required | {'app_settings'}) or not isinstance(body.get('case_id'), str) or body['case_id'] not in bridge.cases:
@@ -874,6 +896,8 @@ def create_app(manifest, *, password, java="java", timeout=60, heap_mb=512):
 
     @app.post("/api/prototype/restore")
     def restore():
+        if country_mode:
+            return jsonify(success=False,reason='complete_country_request_required',navigation_allowed=False),422
         # References are selectors, never proof of route compliance. Do not
         # accept geometry, cached verdicts, authority flags or arbitrary settings.
         body = request.get_json(silent=True)
