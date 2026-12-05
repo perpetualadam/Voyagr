@@ -301,3 +301,22 @@ optimization for the selected journey but does not establish a stable latency
 saving, capacity, broader camera coverage or production readiness. The next
 bounded diagnostic alternates first mode across fresh pairs; the running viewer
 has not been replaced.
+
+### Owner alternating comparison, 759a3450
+
+Retained report: `/opt/voyagr-gh11-alternating-batch-gY558Wau/profile.json`.
+`PASS_ALTERNATING_ROUTE_BATCH_COMPARISON`, four pairs with alternating first
+mode, read-only input mounts verified, all selected routes equivalent. Separate
+request min/median/max: 14.941596/16.008695/16.535855s. Batched request
+min/median/max: 12.395582/12.818835/13.067962s. Paired saving
+min/median/max: 2.437953/3.003286/3.949104s; batching was faster in all four pairs.
+
+Every sample returned one 0.310148km candidate with zero forbidden traversals.
+Both modes retained a fresh selected scan, two independent validations, four
+full identity checks and twenty metadata checks. Route batches were two separate
+versus one batched. Compilation/preparation (5.898061/6.130023s) and per-factory
+startup were excluded from those request distributions and reported separately.
+This strengthens the selected-journey performance evidence, with cache/host-load
+bias uncontrolled and representative latency/capacity explicitly unproven. The
+next separate optimized preview requires its own phone acceptance; no current
+viewer or production service was changed by the diagnostic.

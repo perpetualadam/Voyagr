@@ -899,3 +899,10 @@ The owner observed equivalent selected routes at 13.576301s batched versus
 check repeats fresh pairs in alternating order, retaining every validation and
 reporting variation. Its VPS result is pending; no running preview or migration
 gate changes, and no new milestone is introduced.
+
+Four owner alternating pairs at 759a3450 preserved equivalent selected routes and
+all validations; batching was faster in all four, with 3.003286s median paired
+saving. Prepare a separate optimized viewer for the same finite phone acceptance
+checks. Its acceptance is pending; existing preview, coverage/freshness/lineage,
+capacity and production gates are unchanged. This is evidence within the existing
+performance/app milestones, not a new milestone or migration approval.

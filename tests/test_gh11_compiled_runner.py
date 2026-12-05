@@ -162,3 +162,126 @@ def test_selected_scan_refuses_bytecode_changed_after_native_execution(country_a
         target.write_bytes(raw)
         target.chmod(0o400)
     compiled.verify()
+
+
+def test_optimized_viewer_refuses_writable_inputs_before_compiling(tmp_path, monkeypatch):
+    from prototypes.graphhopper11 import optimized_country_viewer as viewer
+    compiler = Mock(side_effect=AssertionError('must refuse before compilation'))
+    monkeypatch.setattr(viewer, 'CompiledRunner', compiler)
+    paths = {name: tmp_path / name for name in ('jar', 'graph', 'config', 'source', 'registry')}
+    paths['graph'].mkdir()
+    for name, path in paths.items():
+        if name != 'graph': path.write_bytes(b'fixture')
+    with pytest.raises(Refused, match='readonly_inputs_required'):
+        with viewer.open_app(**paths, expected={}, password=PASSWORD):
+            pytest.fail('writable inputs accepted')
+    compiler.assert_not_called()
+
+
+@pytest.mark.parametrize('failure', [False, True])
+def test_optimized_viewer_owns_runner_lifetime_and_explicit_modes(monkeypatch, failure):
+    from prototypes.graphhopper11 import optimized_country_viewer as viewer
+    runner = Mock()
+    context = Mock()
+    context.__enter__ = Mock(return_value=runner)
+    context.__exit__ = Mock(return_value=False)
+    monkeypatch.setattr(viewer, 'require_readonly_inputs', Mock())
+    monkeypatch.setattr(viewer, 'build_manifest', Mock(return_value={'identity': 'manifest'}))
+    monkeypatch.setattr(viewer, 'CompiledRunner', Mock(return_value=context))
+    factory = Mock(side_effect=Refused('factory_failure')) if failure else Mock(return_value=object())
+    monkeypatch.setattr(viewer, 'create_app', factory)
+    paths = dict(jar='jar', graph='graph', config='config', source='source', registry='registry')
+    if failure:
+        with pytest.raises(Refused, match='factory_failure'):
+            with viewer.open_app(**paths, expected={'public': 'expected'}, password=PASSWORD):
+                pytest.fail('factory failure hidden')
+    else:
+        with viewer.open_app(**paths, expected={'public': 'expected'}, password=PASSWORD) as app:
+            assert app is factory.return_value
+            context.__exit__.assert_not_called()
+    factory.assert_called_once_with({'identity': 'manifest'}, password=PASSWORD,
+        country_expected={'public': 'expected'}, isolated_country=True,
+        country_compiled_runner=runner, country_request_identity_scope=True, country_batch_routes=True)
+    context.__exit__.assert_called_once()
+
+
+def test_optimized_preview_secret_contract(tmp_path):
+    from prototypes.graphhopper11.optimized_country_viewer import read_password
+    secret = tmp_path / 'secret'; secret.write_text(PASSWORD + '\n'); secret.chmod(0o400)
+    assert read_password(secret) == PASSWORD
+    alias = tmp_path / 'alias'; alias.symlink_to(secret)
+    with pytest.raises(Refused, match='secret_permissions'): read_password(alias)
+    secret.chmod(0o600)
+    with pytest.raises(Refused, match='secret_permissions'): read_password(secret)
+    secret.write_text('invalid'); secret.chmod(0o400)
+    with pytest.raises(Refused, match='secret_format'): read_password(secret)
+
+
+def test_real_optimized_viewer_closes_compiler_after_app_lifetime(country_app, monkeypatch):
+    from prototypes.graphhopper11 import optimized_country_viewer as viewer
+    bridge = country_app.extensions['gh11_bridge']
+    # Synthetic graph fixtures are writable for mutation tests. Only this mount
+    # check is replaced; the refusal test above and owner preflight enforce it.
+    monkeypatch.setattr(viewer, 'require_readonly_inputs', Mock())
+    with viewer.open_app(**{name: bridge._native.manifest['paths'][name]
+                          for name in ('jar', 'graph', 'config', 'source', 'registry')},
+                         expected=bridge.expected, password=PASSWORD) as app:
+        actual = app.extensions['gh11_bridge']
+        runner = actual._native._compiled_runner
+        assert actual._batch_routes is True and actual._native._identity_scope is not None
+        from prototypes.graphhopper11.country_camera_profile import profile_app
+        result = profile_app(app, password=PASSWORD, case_id='country_east')
+        assert result['counts'] == dict(java_route_batch=1, selected_way_scan=1, independent_result_validation=2)
+        assert result['forbidden_traversals'] == 0 and result['navigation_allowed'] is False
+        assert runner.closed is False
+    assert runner.closed is True and not runner.classes.exists()
+    with pytest.raises(Refused, match='compiled_runner_closed'):
+        actual.verify()
+
+
+@pytest.mark.skipif(os.environ.get('GH11_BROWSER_ACCEPTANCE') != '1', reason='Explicit isolated Chromium acceptance not requested')
+def test_real_chromium_optimized_country_preview_and_restore(country_app, monkeypatch):
+    import signal
+    import threading
+    from werkzeug.serving import make_server, WSGIRequestHandler
+    from prototypes.graphhopper11 import optimized_country_viewer as viewer
+    bridge = country_app.extensions['gh11_bridge']
+    monkeypatch.setattr(viewer, 'require_readonly_inputs', Mock())
+    class Quiet(WSGIRequestHandler):
+        def log(self, *_args, **_kwargs): pass
+    with viewer.open_app(**{name: bridge._native.manifest['paths'][name]
+                          for name in ('jar', 'graph', 'config', 'source', 'registry')},
+                         expected=bridge.expected, password=PASSWORD) as app:
+        actual = app.extensions['gh11_bridge']
+        counts = dict(batches=0, scans=0, validations=0)
+        for owner, attribute, counter in ((actual._native, '_execute', 'batches'),
+                                           (actual, '_scan', 'scans'), (actual._native, 'validate', 'validations')):
+            original = getattr(owner, attribute)
+            def counted(*args, _original=original, _counter=counter, **kwargs):
+                counts[_counter] += 1
+                return _original(*args, **kwargs)
+            monkeypatch.setattr(owner, attribute, counted)
+        server = make_server('127.0.0.1', 0, app, threaded=True, request_handler=Quiet)
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        process = None
+        try:
+            script = Path(__file__).resolve().parents[1] / 'prototypes/graphhopper11/browser-country-camera-acceptance.cjs'
+            process = subprocess.Popen(['node', str(script), f'http://127.0.0.1:{server.server_port}/'],
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+            try:
+                output, errors = process.communicate(timeout=240)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL); process.communicate()
+                pytest.fail('Optimized browser acceptance exceeded budget')
+            assert process.returncode == 0, errors[-2000:]
+            report = json.loads(output)
+            assert report['status'] == 'PASS_REGISTERED_COUNTRY_CHROMIUM'
+            assert report['external_requests'] == 0 and report['navigation_allowed'] is False
+            assert report['synthetic_storage_retained'] and report['phone_acceptance'] == 'UNVERIFIED'
+            assert counts == dict(batches=2, scans=2, validations=4)
+            actual.verify(check_source=True)
+        finally:
+            if process is not None and process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL); process.communicate()
+            server.shutdown(); server.server_close(); thread.join(timeout=5)
+            assert not thread.is_alive()

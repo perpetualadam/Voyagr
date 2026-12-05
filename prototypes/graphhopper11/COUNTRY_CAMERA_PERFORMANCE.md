@@ -264,3 +264,35 @@ Alternating order balances first-mode placement. It does not flush OS caches,
 control host load, test concurrent requests, or establish representative app
 latency. Factory startup is excluded from the request distribution and retained
 separately. All existing navigation and production gates remain closed.
+
+### Separate optimized viewer acceptance
+
+The four owner pairs at 759a3450 all favored batching: request medians were
+16.008695s separate and 12.818835s batched, paired median saving 3.003286s.
+Retain this as selected-journey evidence with uncontrolled host/cache variation.
+
+`optimized_country_viewer.open_app` is an explicit worker-lifetime context manager
+for a separate preview. It requires read-only retained inputs and runtime files,
+constructs a checked compiled runner, and enables request identity scope and fresh
+route-pair batching. The runner is closed on factory failure or context exit.
+It starts no listener itself and changes neither the default factory nor an
+existing viewer. The private wrapper owns that context until worker shutdown.
+
+The pinned staging script copies the existing registered fixture into a new
+private directory, generates a new password, and runs one-shot authenticated
+factory/route preflight with read-only graph/config/source/registry/code mounts.
+Only after preflight succeeds is its separate start script available. That script
+uses container `voyagr-gh11-country-browser-v3`, a new Unix socket, network none,
+no published ports and the existing resource limits. The current v2 container
+and socket are untouched. The start output supplies a separate Termux tunnel on
+18514, Chrome URL and password-file location. Use username `prototype` and the
+new password; the old preview password belongs to its own instance.
+
+Phone acceptance remains pending: calculate the registered 0.310km route, save
+and restore with fresh validation in this new origin, then request unsupported
+mandatory unpaved avoidance and confirm refusal plus disabled saving for changed
+rules. Navigation stays unavailable. Existing plans in origin 18513 are not
+imported. Ephemeral compiled-runner identity changes on worker restart, so saved
+references can be refused after restart; this experiment does not establish
+persistent production plan compatibility. Factory startup is still separate
+from the measured request timings.
