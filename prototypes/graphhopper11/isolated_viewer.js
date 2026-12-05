@@ -234,7 +234,7 @@ async function calculateCase(saved){
     }catch(_){clearJourneyPreview();return;}
     pendingJourneyToken=journeyToken;
     const ticket=integrity.begin(root.localStorage), owned=++operation, fetchOptions=integrity.fetchOptions(ticket);
-    const current=()=>{try{return journeyCurrent(journeyToken)&&(!planSession||planSession.current(localOwner))&&owned===operation&&(!ticket.controller||!ticket.controller.signal.aborted)&&integrity.current(ticket,root.localStorage)&&cases.value===ownerCase&&stable(selection(ownerCase))===ownerPolicy;}catch(_){return false;}};
+    const current=(allowAborted=false)=>{try{return journeyCurrent(journeyToken)&&(!planSession||planSession.current(localOwner))&&owned===operation&&(allowAborted||!ticket.controller||!ticket.controller.signal.aborted)&&integrity.current(ticket,root.localStorage)&&cases.value===ownerCase&&stable(selection(ownerCase))===ownerPolicy;}catch(_){return false;}};
     const selectedSettings=registeredSettings[selectedCase];let selectedBinding=registeredBindings[selectedCase], approved=null;
     calculate.disabled=true;restore.disabled=true;
     validatedPlan=null;byId('saveCurrentPlan').disabled=true;
@@ -284,7 +284,11 @@ async function calculateCase(saved){
         byId('saveCurrentPlan').disabled=!validatedPlan;
         status.textContent=routes.length+' route(s) passed selected fixture checks. '+(approved&&(approved.preference_warnings.length||(approved.supplemental_settings||[]).length||(context&&context.cost_warnings.length))?'Some preferences remain unresolved; see Rule check details. ':'')+'Navigation remains unavailable.';showRoute();
     }catch(error){
-        if(current()){
+        // An aborted transport cannot supply route evidence, but its still-current
+        // owner needs a terminal status. All ownership/settings checks still apply.
+        if(current(true)&&ticket.controller&&ticket.controller.signal.aborted){
+            status.textContent='Request timed out or was cancelled. Current preview retained; navigation remains unavailable.';
+        }else if(current()){
             if(!policy&&requested&&error.policyReport){
                 try{const returned=normalizePolicy(error.policyReport.selected);if(stable(returned.app_settings)===stable(requested.app_settings))policy=returned;}catch(_){/* Untrusted refusal must not change choices. */}
             }

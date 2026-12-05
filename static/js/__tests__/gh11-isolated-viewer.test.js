@@ -765,3 +765,53 @@ test.each([false,true])('bound complete request refuses an old origin before HTT
  expect(document.getElementById('strictStart').disabled).toBe(true);
  expect(JSON.stringify(localStorage)).toBe(preferences);live.binding.close();
 });
+
+
+test.each(['policy','route','restore'])('complete %s abort ends Calculating and retains inspection',async phase=>{
+    const points=await completeReady();serveComplete();
+    document.getElementById('calculate').click();await settle();
+    const reference=document.getElementById('planReference').value;
+    const stored=JSON.stringify(localStorage);
+    const served=fetch.getMockImplementation();let signal;
+    fetch.mockImplementation((url,options)=>{
+        if(url.endsWith('/app-'+phase))return new Promise((_resolve,reject)=>{
+            signal=options.signal;
+            signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true});
+        });
+        return served(url,options);
+    });
+    jest.useFakeTimers();
+    document.getElementById(phase==='restore'?'restore':'calculate').click();await settle();
+    expect(document.getElementById('status').textContent).toMatch(/Calculating|Restoring/);
+    expect(signal.aborted).toBe(false);
+    jest.advanceTimersByTime(35000);await settle();
+    expect(signal.aborted).toBe(true);
+    expect(document.getElementById('status').textContent).toContain('Request timed out or was cancelled');
+    expect(document.getElementById('line').getAttribute('points')).toBe(points);
+    expect(document.getElementById('planReference').value).toBe(reference);
+    expect(JSON.stringify(localStorage)).toBe(stored);
+    expect(document.getElementById('calculate').disabled).toBe(false);
+    expect(document.getElementById('restore').disabled).toBe(false);
+    expect(document.getElementById('strictStart').disabled).toBe(true);
+    expect(document.getElementById('saveCurrentPlan').disabled).toBe(true);
+    // A fresh request still succeeds after the timeout.
+    serveComplete();document.getElementById('calculate').click();await settle();
+    expect(document.getElementById('status').textContent).toContain('route(s) passed');
+});
+
+test('an older aborted request cannot overwrite a newer successful preview status',async()=>{
+    await completeReady();serveComplete();
+    const served=fetch.getMockImplementation();let rejectOld;
+    fetch.mockImplementationOnce(()=>new Promise((_resolve,reject)=>{rejectOld=reject;}));
+    document.getElementById('calculate').click();await settle();
+    document.getElementById('completeRequest').dispatchEvent(new Event('input'));
+    fetch.mockImplementation(served);
+    document.getElementById('calculate').click();await settle();
+    const status=document.getElementById('status').textContent;
+    const points=document.getElementById('line').getAttribute('points');
+    expect(status).toContain('route(s) passed');
+    rejectOld(new DOMException('Aborted','AbortError'));await settle();
+    expect(document.getElementById('status').textContent).toBe(status);
+    expect(document.getElementById('line').getAttribute('points')).toBe(points);
+    expect(document.getElementById('strictStart').disabled).toBe(true);
+});

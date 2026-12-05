@@ -59,3 +59,24 @@ browser profile as part of these tests. No owner deployment/run command is issue
 by this change. Browser/phone acceptance on the retained UK graph remains pending;
 coverage/freshness/import lineage and broader app integration remain unverified.
 Navigation/automatic selection remain false and production migration is NO_GO.
+
+## Pixel 6 timeout observation and status correction
+
+The owner reported the retained UK factory preflight and authenticated readiness
+passing, and a direct socket complete-policy/route request returning HTTP 200 with
+navigation disabled. The phone loaded the mandatory speed-camera template and rule
+report but stayed at “Calculating…”; an unauthenticated tunnel HEAD still returned
+401. This does not constitute phone route-preview acceptance or prove why the
+browser request exceeded its budget.
+
+The shared integrity layer already aborts a request after 35 seconds. The viewer
+previously excluded aborted tickets from its error-reporting branch as well as
+from evidence acceptance, leaving the pending text behind. The viewer now reports
+a timeout/cancellation for an aborted ticket only when its case, settings, local
+owner, journey and operation still match. Aborted responses cannot become route
+evidence; older operations cannot overwrite newer status. Existing inspection and
+reference remain, saving the interrupted result stays disabled, and navigation
+remains unavailable. Tests cover policy, calculation and restoration timeouts,
+fresh retry and an older abort arriving after a newer successful inspection.
+The 35-second budget is unchanged; country performance and physical-phone route
+rendering still need measurement. No VPS service is updated by this code change.
