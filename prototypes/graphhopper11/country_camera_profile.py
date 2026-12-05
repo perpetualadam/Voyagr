@@ -159,7 +159,8 @@ def profile_app(app, *, password, case_id):
     rows = recorder.report()
     counts = {name: sum(row['calls'] for row in rows if row['operation'] == name)
               for name in ('java_route_batch', 'selected_way_scan', 'independent_result_validation')}
-    if counts != dict(java_route_batch=2, selected_way_scan=1, independent_result_validation=2):
+    batches = 1 if bridge._batch_routes else 2
+    if counts != dict(java_route_batch=batches, selected_way_scan=1, independent_result_validation=2):
         raise Refused('profile_fresh_execution_counts')
     identity_counts = {name: sum(row['calls'] for row in rows if row['operation'] == name
                        and row['phase'] in ('policy', 'route'))
@@ -169,11 +170,11 @@ def profile_app(app, *, password, case_id):
                    identity_counts['request_metadata_check'] == 0 or bridge._native._identity_scope.get() is not None):
         raise Refused('request_identity_boundary_counts')
     return dict(status='PASS_SELECTED_COUNTRY_PROFILE', phases_s=phases,
-                identity_verification_counts=identity_counts, request_identity_scope=scoped,
+                identity_verification_counts=identity_counts, request_identity_scope=scoped, batch_routes=bridge._batch_routes,
                 policy_and_route_s=round(phases['policy'] + phases['route'], 6),
                 timings=rows, counts=counts, native_reported_timings=recorder.native_reports,
                 scan_native_reported_timings=recorder.scan_reports,
-                native_phase_timings_available=(len(recorder.native_reports) == 2 and len(recorder.scan_reports) == 1
+                native_phase_timings_available=(len(recorder.native_reports) == batches and len(recorder.scan_reports) == 1
                     and all(all(row.get('native_phase_timings_ms', {}).get(key) is not None for key in required)
                             for rows, required in (
                                 (recorder.native_reports, ('config_fixture_ms', 'hopper_init_ms', 'graph_load_ms',
@@ -198,17 +199,20 @@ def profile_app(app, *, password, case_id):
                 automatic_selection_allowed=False, production_migration='NO_GO')
 
 
-def compare_profiles(source, compiled, compilation_s, preparation_s=None):
+def compare_profiles(source, compiled, compilation_s, preparation_s=None, *, batch_comparison=False):
     """Matching traces/geometry/instructions/metrics, never a guaranteed speedup."""
     required_counts = dict(java_route_batch=2, selected_way_scan=1, independent_result_validation=2)
-    if (any(report.get('counts') != required_counts or report.get('status') != 'PASS_SELECTED_COUNTRY_PROFILE' or
+    batch_counts = dict(required_counts, java_route_batch=1)
+    if (any(report.get('counts') != (batch_counts if batch_comparison and index == 1 else required_counts) or report.get('status') != 'PASS_SELECTED_COUNTRY_PROFILE' or
             report.get('navigation_allowed') is not False or report.get('production_migration') != 'NO_GO'
-            for report in (source, compiled)) or
+            for index, report in enumerate((source, compiled))) or
             source['comparable_route_sha256'] != compiled['comparable_route_sha256'] or
             source['graph_version'] != compiled['graph_version'] or
             source['source_version'] != compiled['source_version'] or
             any(source[key] != compiled[key] for key in ('case_id', 'request_sha256', 'config_sha256', 'registry_sha256')) or
-            source['counts'] != compiled['counts'] or
+            (not batch_comparison and source['counts'] != compiled['counts']) or
+            (batch_comparison and (source.get('batch_routes') is not False or compiled.get('batch_routes') is not True
+                or source.get('request_identity_scope') is not True or compiled.get('request_identity_scope') is not True)) or
             source['forbidden_traversals'] != 0 or compiled['forbidden_traversals'] != 0):
         raise Refused('compiled_profile_equivalence_refused')
     return dict(status='PASS_SOURCE_COMPILED_COMPARISON', source_launch=source,
@@ -233,10 +237,12 @@ def main():
                         help='Compare fresh source and compiled launches; diagnostic only')
     modes.add_argument('--compare-request-identity', action='store_true',
                         help='Compare compiled strict hashing with request-scoped hashing; diagnostic only')
+    modes.add_argument('--compare-route-batch', action='store_true',
+                        help='Compare request-scoped separate versus paired fresh route queries')
     args = parser.parse_args()
     stage = 'manifest'
     try:
-        if args.compare_request_identity:
+        if args.compare_request_identity or args.compare_route_batch:
             stage = 'readonly_inputs'
             from prototypes.graphhopper11.request_identity import metadata
             from prototypes.graphhopper11.isolated_app import RUNNER, COMPILER, SETTINGS_SOURCES, BROWSER_ASSETS, VIEWER_FILES
@@ -250,35 +256,40 @@ def main():
                 raise Refused('request_identity_readonly_inputs_required')
         expected = dict(source_sha256=args.source_sha256, config_sha256=args.config_sha256,
                         graph_version=args.graph_version)
-        def run(compiled_runner=None, request_identity_scope=False):
+        def run(compiled_runner=None, request_identity_scope=False, batch_routes=False):
             password = secrets.token_hex(32)
             before = time.perf_counter()
             manifest = build_manifest(**{name: getattr(args, name) for name in ('jar', 'graph', 'config', 'source', 'registry')})
             app = create_app(manifest, password=password, country_expected=expected,
                              isolated_country=True, country_compiled_runner=compiled_runner,
-                             country_request_identity_scope=request_identity_scope)
+                             country_request_identity_scope=request_identity_scope, country_batch_routes=batch_routes)
             startup_s = time.perf_counter() - before
             result = profile_app(app, password=password, case_id=args.case_id)
             result.update(manifest_and_factory_startup_s=round(startup_s, 6),
-                          launch_mode='compiled_request_identity' if request_identity_scope else 'compiled' if compiled_runner else 'source',
+                          launch_mode='compiled_route_batch' if batch_routes else 'compiled_request_identity' if request_identity_scope else 'compiled' if compiled_runner else 'source',
                           profiler_sha256=digest(__file__), config_sha256=manifest['hashes']['config'],
                           registry_sha256=manifest['hashes']['registry'])
             return result
-        if args.compare_request_identity:
+        if args.compare_request_identity or args.compare_route_batch:
             from prototypes.graphhopper11.compiled_runner import CompiledRunner
             stage = 'compilation'
             with CompiledRunner(args.jar) as runner:
                 stage = 'compiled_strict_profile'
-                strict = run(runner)
+                strict = run(runner, request_identity_scope=args.compare_route_batch)
                 stage = 'request_identity_profile'
-                scoped = run(runner, request_identity_scope=True)
+                scoped = run(runner, request_identity_scope=True, batch_routes=args.compare_route_batch)
                 stage = 'comparison'
-                report = compare_profiles(strict, scoped, runner.compilation_s, runner.preparation_s)
+                report = compare_profiles(strict, scoped, runner.compilation_s, runner.preparation_s, batch_comparison=args.compare_route_batch)
                 report['status'] = 'PASS_REQUEST_IDENTITY_COMPARISON'
                 report['read_only_input_mounts_verified'] = True
                 report['compiled_strict'] = report.pop('source_launch')
                 report['compiled_request_identity'] = report.pop('compiled_launch')
                 report['run_order'] = ['compiled_strict', 'compiled_request_identity']
+                if args.compare_route_batch:
+                    report['status'] = 'PASS_ROUTE_BATCH_COMPARISON'
+                    report['separate_routes'] = report.pop('compiled_strict')
+                    report['batched_routes'] = report.pop('compiled_request_identity')
+                    report['run_order'] = ['separate_routes', 'batched_routes']
         else:
             stage = 'source_profile'
             report = run()

@@ -209,3 +209,31 @@ dominates, evaluate sharing the already-verified request boundary under the same
 read-only contract rather than skipping the inventory traversal. If traversal or
 other costs dominate, target that measured component. No such further optimization
 or country speedup has been implemented or accepted by these timing additions.
+
+## Fresh route-pair batch experiment
+
+The owner phase diagnostic measured 16.969768s scoped policy-plus-route, including
+6.221460s in two route batches. The first bounded experiment shares configuration,
+GraphHopper initialization/loading and association controls between the baseline
+and excluded queries in one fresh process. The selected-way scan remains separate
+and fresh with its original before/after hashes and source matching. There is no
+persistent worker, graph/result cache, shared setup between HTTP requests or
+service change.
+
+Enable only via trusted `country_batch_routes=True` together with the compiled
+runner and request identity scope in the explicit isolated-country factory.
+Defaults stay off; no HTTP/header/environment setting enables batching. The mode
+is bound into policy/context identity. Both ordered case results must be present;
+each is passed with the unchanged envelope and association evidence through the
+existing independent validator. The baseline must exercise the excluded keys.
+Both validators must succeed before any route response can be returned. Failure
+has no fallback to the old transport or partial candidate acceptance.
+
+The one-shot CLI `--compare-route-batch` compares compiled request-scoped separate
+and batched modes under verified read-only input mounts. Expected work changes
+from two to one route process, while retaining one scan and two independent
+validations. Equivalence requires the same request, graph/source/config/registry,
+directed trace, geometry, instructions, waypoint indices, distances, durations
+and zero forbidden traversals. Compilation and factory startup remain separate.
+This is one paired sample in fixed order; it makes no latency or capacity claim
+until the owner runs it. The current running viewer remains unchanged.

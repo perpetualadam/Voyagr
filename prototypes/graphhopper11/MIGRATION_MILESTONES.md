@@ -885,3 +885,11 @@ down the remaining 6.349887s Java-batch and 5.625176s selected-scan phases. Fina
 query milliseconds alone omit association-control work. These additions retain
 all work and make no further speedup claim; the next optimization follows that
 measurement within the existing performance milestone. Services remain unchanged.
+
+The owner phase diagnostic at 89eb9a41 observed 16.969768s scoped versus
+23.250450s strict, equivalent selected routes and unchanged fresh checks.
+The next isolated performance experiment pairs baseline/excluded queries in one
+fresh compiled process while retaining the separate fresh scan and both
+independent validators. It is off by default and changes no running service.
+Country timing for that experiment remains unmeasured; performance/capacity and
+production migration gates remain open. This adds no migration milestone.

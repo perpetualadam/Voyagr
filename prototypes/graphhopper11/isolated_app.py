@@ -848,18 +848,18 @@ def app_preview(result):
 
 
 def create_app(manifest, *, password, java="java", timeout=60, heap_mb=512,
-               country_expected=None, isolated_country=False, country_compiled_runner=None, country_request_identity_scope=False):
+               country_expected=None, isolated_country=False, country_compiled_runner=None, country_request_identity_scope=False, country_batch_routes=False):
     """Factory only: no listener starts here. Separate secret, never a UK credential."""
     if not isinstance(password, str) or len(password) < 32:
         raise ValueError("separate_strong_password_required")
-    country_mode = country_expected is not None or isolated_country is not False or country_compiled_runner is not None or country_request_identity_scope is not False
+    country_mode = country_expected is not None or isolated_country is not False or country_compiled_runner is not None or country_request_identity_scope is not False or country_batch_routes is not False
     if country_mode:
         if isolated_country is not True or country_expected is None:
             raise ValueError('explicit_isolated_country_factory_required')
         from prototypes.graphhopper11.country_camera_bridge import RegisteredCountryCameraBridge
         bridge = RegisteredCountryCameraBridge(manifest, expected=country_expected, isolated=True, java=java,
                                                 compiled_runner=country_compiled_runner,
-                                                request_identity_scope=country_request_identity_scope)
+                                                request_identity_scope=country_request_identity_scope, batch_routes=country_batch_routes)
     else:
         bridge = LocalJavaBridge(manifest, java=java, timeout=timeout, heap_mb=heap_mb)
     app = Flask(__name__)

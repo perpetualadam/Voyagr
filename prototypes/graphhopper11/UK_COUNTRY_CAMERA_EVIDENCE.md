@@ -266,3 +266,21 @@ selected-way scan (5.625176s). The prior `case_query_ms` observations cover fina
 route cases, not association-control queries or all startup/setup. The next
 breakdown adds those controls, native initialization and scan substeps; it does not
 yet establish an additional speedup or justify removing any checks.
+
+### Owner phase diagnostic, 89eb9a41
+
+Owner-retained report: `/opt/voyagr-gh11-native-phases-uBCzUnpq/profile.json`.
+`PASS_REQUEST_IDENTITY_COMPARISON`, equivalent selected routes, verified read-only
+input mounts and complete native phase timings. Strict compiled policy-plus-route
+was 23.250450s; request-scoped was 16.969768s (6.280682s observed reduction).
+Each returned one 0.310148km candidate, zero forbidden traversals, two fresh route
+batches, one selected scan and two independent validations. Scoped full/metadata
+check counts remained 4/20. Order/cache/host-load bias was uncontrolled.
+
+Scoped exclusive hotspots: route batches 6.221460s, full identity checks
+4.099956s, scan process 4.061429s, scan graph hashing 1.764543s. Final route
+queries were 9.055083ms and 9.664178ms. Association controls together consumed
+roughly 0.49s including their surrounding setup across the two batches; they
+were not the main cost. Repeated configuration, initialization and graph loading
+were substantial. No general camera coverage, freshness, import lineage,
+concurrency capacity or navigation acceptance follows from this observation.

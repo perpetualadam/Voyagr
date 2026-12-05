@@ -31,9 +31,12 @@ class RegisteredCountryCameraBridge:
     not its small-source import mechanism. Camera association is separately tied
     to a fresh selected-way scan. All successful results remain non-navigable.
     """
-    def __init__(self, manifest, *, expected, isolated=False, java='java', compiled_runner=None, request_identity_scope=False):
+    def __init__(self, manifest, *, expected, isolated=False, java='java', compiled_runner=None, request_identity_scope=False, batch_routes=False):
         if isolated is not True:
             raise Refused('country_isolated_factory_required')
+        if type(batch_routes) is not bool or (batch_routes and (compiled_runner is None or request_identity_scope is not True)):
+            raise Refused('country_batch_requires_compiled_request_scope')
+        self._batch_routes = batch_routes
         expected_fields = {'source_sha256', 'config_sha256', 'graph_version'}
         if (not isinstance(expected, dict) or set(expected) != expected_fields or
                 any(not isinstance(v, str) or re.fullmatch(r'[0-9a-f]{64}', v) is None
@@ -109,6 +112,9 @@ class RegisteredCountryCameraBridge:
             self._runtime[str(Path(request_identity.__file__))] = digest(request_identity.__file__)
             self.manifest['policy_version'] = version([self.manifest['policy_version'],
                 'request_scoped_identity', digest(request_identity.__file__)])
+        if batch_routes:
+            self.manifest['policy_version'] = version([self.manifest['policy_version'], 'fresh_route_pair_batch'])
+        self._batch_identity = batch_routes
         self._manifest_identity = version(self.manifest)
         self._expected_identity = version(self.expected)
         self._lock = threading.Lock()
@@ -140,7 +146,7 @@ class RegisteredCountryCameraBridge:
             extra_memory=self._context_identity, extra_verify=self._verify_context)
 
     def _context_identity(self):
-        return version([self.manifest, self.expected, self.cases, self._registry,
+        return version([self._batch_routes, self.manifest, self.expected, self.cases, self._registry,
                         self._relations, self._proof, self._runtime,
                         self._native.registry, self._native.cases])
 
@@ -149,7 +155,7 @@ class RegisteredCountryCameraBridge:
         self._verify_context()
 
     def _verify_context(self):
-        if (version(self.manifest) != self._manifest_identity or
+        if (self._batch_routes is not self._batch_identity or version(self.manifest) != self._manifest_identity or
                 version(self.expected) != self._expected_identity or
                 version(self.cases) != self._case_identity or
                 self._native.registry != self._registry or
@@ -192,6 +198,20 @@ class RegisteredCountryCameraBridge:
             path.write_text(json.dumps(fixture))
             return self._native._execute(path, directory)
 
+    def _execute_pair(self, baseline, excluded):
+        """One fresh process/graph, two ordered fresh queries; no cross-request reuse."""
+        fixture = copy.deepcopy(self._registry)
+        fixture['cases'] = [dict(case, include_path_data=True) for case in (baseline, excluded)]
+        with tempfile.TemporaryDirectory(prefix='gh11-country-pair-') as directory:
+            path = Path(directory) / 'request.json'
+            path.write_text(json.dumps(fixture))
+            report = self._native._execute(path, directory)
+        rows = report.get('cases')
+        if not isinstance(rows, list) or len(rows) != 2:
+            raise Refused('country_batch_case_contract')
+        # Preserve every envelope/association field for both unchanged validators.
+        return tuple(dict(report, cases=[row]) for row in rows)
+
     def _check_associations(self, report, proof):
         expected = {name: next(row['candidate_directed_edge_keys'] for row in proof['observations']
                               if row.get('osm_relation_id') == relation)
@@ -225,12 +245,16 @@ class RegisteredCountryCameraBridge:
             case = copy.deepcopy(self.cases[case_id])
             baseline_case = dict(case, alternatives=False)
             baseline_case.pop('blocked_associations')
-            baseline_report = self._execute_case(baseline_case)
+            if self._batch_routes:
+                baseline_report, report = self._execute_pair(baseline_case, case)
+            else:
+                baseline_report = self._execute_case(baseline_case)
             blocked = self._check_associations(baseline_report, proof)
             baseline = self._native.validate(baseline_report, baseline_case)
             if not any(set(c['directed_edge_keys']).intersection(blocked) for c in baseline['candidates']):
                 raise Refused('country_baseline_does_not_exercise_exclusion')
-            report = self._execute_case(case)
+            if not self._batch_routes:
+                report = self._execute_case(case)
             if self._check_associations(report, proof) != blocked:
                 raise Refused('country_association_changed')
             # Reuse the full independent geometry/instruction/QueryGraph validator.

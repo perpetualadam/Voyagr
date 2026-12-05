@@ -256,11 +256,12 @@ def test_http_never_returns_route_after_graph_mutation_at_response_boundary(coun
 
 
 
-def test_snapshot_cli_requires_readonly_input_mounts_before_profiling(tmp_path):
+@pytest.mark.parametrize('mode', ['--compare-request-identity', '--compare-route-batch'])
+def test_snapshot_cli_requires_readonly_input_mounts_before_profiling(tmp_path, mode):
     if os.statvfs(tmp_path).f_flag & os.ST_RDONLY:
         pytest.skip('Requires a writable disposable fixture')
     command = [sys.executable, '-m', 'prototypes.graphhopper11.country_camera_profile',
-               '--compare-request-identity', '--case-id', 'selected']
+               mode, '--case-id', 'selected']
     for name in ('jar','graph','config','source','registry'):
         path = tmp_path / name; path.write_bytes(b'fixture')
         command += ['--' + name, str(path)]
