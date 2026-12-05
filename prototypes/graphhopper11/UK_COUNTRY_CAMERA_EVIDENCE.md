@@ -131,7 +131,37 @@ adapter and automated checks enforce the fresh-restore contract; the phone evide
 confirms the observed UI completed. Screenshots are supplied in the conversation,
 not retained or checksum-attested as repository artifacts. Credentials are excluded.
 
-Device-database save/reload and unsupported-mandatory-rule refusal on this phone
-remain pending. General camera coverage/freshness/import lineage, arbitrary routes,
+The subsequent device save/reload/restore and unsupported-mandatory-rule
+checkpoint is recorded below. General camera coverage/freshness/import lineage, arbitrary routes,
 GPS, offline use and navigation remain unverified. Broad Milestones 3, 4 and 6 are
 not closed, and GH8 production has not been replaced by this preview.
+
+
+## Selected device persistence and mandatory-rule refusal — 5 December 2026
+
+The owner supplied a screenshot with one device-only saved `uk_country_forward`
+entry under local preview owner `guest`, timestamped `2026-12-05T12:17:33.090Z`,
+and the successful 0.310 km rendered inspection. The owner explicitly confirmed
+the save/reload/fresh-restoration sequence after it was distinguished from what
+a screenshot alone can establish. This records that selected owner-reported
+sequence, not independent browser instrumentation or an offline/restart benchmark.
+
+Subsequent phone screenshots show the complete request with top-level
+`avoid_unpaved: true`, `avoidance_mode: mandatory` and the explicit mandatory
+speed-camera requirement unchanged. The status reads “Selected rules could not be
+compiled or verified. Current preview retained; see Rule check details.” The prior
+0.310 km geometry/instructions remain visible as inspection; saving the modified
+request is disabled. It is not presented as a successful newly compliant route.
+The screenshot does not expose the exact HTTP status or native-work counters;
+those remain separately established by the earlier in-process refusal checks.
+
+The finite selected Pixel 6 checklist is therefore owner-observed complete:
+calculation, reference restore, explicit save/reload/fresh restore, and refusal of
+the unsupported mandatory rule without replacing the prior inspection. This is
+one fixed journey and selected relations, not all of Milestone 6 or general
+production acceptance. Navigation remains disabled and production migration NO_GO.
+
+Next work is performance profiling. The earlier 36.664s policy-plus-route sample
+is too slow to accept as routine interactive performance. No phase cost or first
+optimization is established until measured on the retained country graph; the
+90s browser budget is a bounded usability correction, not an engine speedup.

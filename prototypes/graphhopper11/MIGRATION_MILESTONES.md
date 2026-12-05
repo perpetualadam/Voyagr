@@ -824,3 +824,20 @@ unsupported mandatory avoidance refusal with the prior inspection retained. Thes
 remain inside the existing browser/phone acceptance scope. Broad Milestones 3, 4
 and 6 and the original migration/rollback gates remain open. No new milestone,
 general coverage claim or production GH8 replacement is established.
+
+
+## Selected phone checklist complete; performance handoff — 5 December 2026
+
+The owner confirmed explicit device save/reload/fresh restoration and showed
+unsupported mandatory unpaved avoidance refusing with the prior inspection
+retained. Together with calculation and reference restoration, this completes the
+finite selected Pixel 6 checklist on the v2 country preview. See the
+[owner evidence](UK_COUNTRY_CAMERA_EVIDENCE.md#selected-device-persistence-and-mandatory-rule-refusal--5-december-2026).
+Broad Milestone 6 is not closed, and no additional phone-test hunt is added here.
+
+Next is the existing performance milestone: the
+[one-shot country profiler](COUNTRY_CAMERA_PERFORMANCE.md) separates repeated
+identity checks, selected-way scanning, Java batches and independent validation.
+It keeps the original fresh-work checks and claims no country-scale speedup from
+synthetic tests. The owner timing remains 36.664s until a new measurement proves
+otherwise. Production migration remains NO_GO.

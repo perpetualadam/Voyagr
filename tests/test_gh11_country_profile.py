@@ -1,0 +1,105 @@
+"""Profiling preserves real calls, nested accounting and country validation gates."""
+import json
+import math
+import subprocess
+import sys
+from unittest.mock import Mock
+
+import pytest
+
+from prototypes.graphhopper11.country_camera_profile import Timings, profile_app
+from test_gh11_country_browser import country_app, country, native_camera, PASSWORD  # noqa: F401
+
+
+def test_nested_wall_times_are_not_double_counted():
+    now = [0.0]
+    recorder = Timings(lambda: now[0])
+    recorder.phase = 'route'
+    with recorder.measure('outer'):
+        now[0] = 2
+        with recorder.measure('inner'):
+            now[0] = 5
+        now[0] = 9
+    rows = {row['operation']: row for row in recorder.report()}
+    assert rows['outer'] == dict(phase='route', operation='outer', calls=1, failures=0,
+                                 inclusive_s=9, exclusive_s=6)
+    assert rows['inner']['inclusive_s'] == rows['inner']['exclusive_s'] == 3
+    assert recorder.stack == []
+
+
+@pytest.mark.parametrize('instance_method', [False, True])
+def test_wrappers_preserve_arguments_result_identity_and_original_attribute(instance_method):
+    class Worker:
+        def execute(self, *args, **kwargs):
+            return args, kwargs
+    worker = Worker()
+    result = {'marker': object()}
+    if instance_method:
+        worker.execute = Mock(return_value=result)
+    original_dict = dict(vars(worker))
+    recorder = Timings()
+    with recorder.wrap(worker, 'execute', 'native'):
+        returned = worker.execute('fixture', output='scratch')
+        if instance_method:
+            assert returned is result
+            original_dict['execute'].assert_called_once_with('fixture', output='scratch')
+        else:
+            assert returned == (('fixture',), {'output': 'scratch'})
+    assert vars(worker) == original_dict
+    assert recorder.report()[0]['calls'] == 1
+
+
+def test_failure_is_propagated_and_wrapper_restored():
+    class Worker:
+        def execute(self):
+            raise ValueError('sentinel')
+    worker = Worker()
+    recorder = Timings()
+    with pytest.raises(ValueError, match='sentinel'):
+        with recorder.wrap(worker, 'execute', 'native'):
+            worker.execute()
+    assert vars(worker) == {}
+    assert recorder.stack == []
+    assert recorder.report()[0]['failures'] == 1
+
+
+def test_native_metrics_are_observations_and_do_not_rewrite_report():
+    raw = dict(graph_load_ms=12, cases=[dict(query_ms=float('nan')), dict(query_ms=4)])
+    worker = Mock()
+    worker.execute = Mock(return_value=raw)
+    recorder = Timings()
+    with recorder.wrap(worker, 'execute', 'batch', native_report=True):
+        assert worker.execute() is raw
+    assert recorder.native_reports == [dict(phase='setup', graph_load_ms=12, case_query_ms=[None, 4])]
+    assert math.isnan(raw['cases'][0]['query_ms'])  # Original report is untouched.
+
+
+def test_cli_input_failure_refuses_without_disclosing_paths_or_traceback(tmp_path):
+    sensitive = tmp_path / 'private-operator-directory'
+    command = [sys.executable, '-m', 'prototypes.graphhopper11.country_camera_profile']
+    for field in ('jar', 'graph', 'source', 'config', 'registry'):
+        command += ['--' + field, str(sensitive)]
+    for field in ('source-sha256', 'config-sha256', 'graph-version'):
+        command += ['--' + field, '0' * 64]
+    result = subprocess.run(command + ['--case-id', 'selected'], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 1 and not result.stderr
+    report = json.loads(result.stdout)
+    assert report['status'] == 'REFUSED' and report['navigation_allowed'] is False
+    assert str(sensitive) not in result.stdout
+
+
+def test_real_country_request_profiles_fresh_work_and_restores_all_methods(country_app):
+    bridge = country_app.extensions['gh11_bridge']
+    before_country = dict(vars(bridge))
+    before_native = dict(vars(bridge._native))
+    report = profile_app(country_app, password=PASSWORD, case_id='country_east')
+    assert report['status'] == 'PASS_SELECTED_COUNTRY_PROFILE'
+    assert report['counts'] == dict(java_route_batch=2, selected_way_scan=1, independent_result_validation=2)
+    assert report['forbidden_traversals'] == 0 and report['candidate_count'] >= 1
+    assert report['policy_and_route_s'] > 0
+    assert len(report['native_reported_timings']) == 2
+    assert all(row['graph_load_ms'] >= 0 for row in report['native_reported_timings'])
+    assert sum(row['calls'] for row in report['timings'] if row['operation'] == 'native_identity_revalidation') > 1
+    assert report['navigation_allowed'] is False and report['production_migration'] == 'NO_GO'
+    assert vars(bridge) == before_country and vars(bridge._native) == before_native
+    bridge.verify(check_source=True)

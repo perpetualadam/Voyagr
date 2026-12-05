@@ -1,0 +1,174 @@
+"""One-shot, in-process profiling of a registered country preview; no listener/cache."""
+import argparse
+import base64
+from contextlib import contextmanager, ExitStack
+import json
+import math
+from pathlib import Path
+import secrets
+import time
+
+from prototypes.graphhopper11.country_camera_bridge import RegisteredCountryCameraBridge
+from prototypes.graphhopper11.isolated_app import build_manifest, create_app, digest, Refused
+
+
+class Timings:
+    """Nested wall timings: exclusive time excludes instrumented child spans."""
+    def __init__(self, clock=time.perf_counter):
+        self.clock = clock
+        self.phase = 'setup'
+        self.rows = {}
+        self.stack = []
+        self.native_reports = []
+
+    @contextmanager
+    def measure(self, label):
+        key = (self.phase, label)
+        frame = [self.clock(), 0.0]
+        self.stack.append(frame)
+        failed = False
+        try:
+            yield
+        except BaseException:
+            failed = True
+            raise
+        finally:
+            elapsed = self.clock() - frame[0]
+            self.stack.pop()
+            if self.stack:
+                self.stack[-1][1] += elapsed
+            row = self.rows.setdefault(key, dict(calls=0, failures=0, inclusive_s=0.0, exclusive_s=0.0))
+            row['calls'] += 1
+            row['failures'] += int(failed)
+            row['inclusive_s'] += elapsed
+            row['exclusive_s'] += max(0.0, elapsed - frame[1])
+
+    @contextmanager
+    def wrap(self, owner, name, label, *, native_report=False):
+        original = getattr(owner, name)
+        had_instance_value = name in vars(owner)
+        instance_value = vars(owner).get(name)
+
+        def measured(*args, **kwargs):
+            with self.measure(label):
+                result = original(*args, **kwargs)
+            if native_report:
+                def metric(value):
+                    return value if type(value) in (int, float) and math.isfinite(value) and value >= 0 else None
+                self.native_reports.append(dict(
+                    phase=self.phase, graph_load_ms=metric(result.get('graph_load_ms')),
+                    case_query_ms=[metric(row.get('query_ms')) for row in result.get('cases', [])]))
+            return result
+
+        setattr(owner, name, measured)
+        try:
+            yield
+        finally:
+            if had_instance_value:
+                setattr(owner, name, instance_value)
+            else:
+                delattr(owner, name)
+
+    def report(self):
+        return [dict(phase=phase, operation=operation, **{
+            key: round(value, 6) if key.endswith('_s') else value for key, value in row.items()})
+            for (phase, operation), row in sorted(self.rows.items())]
+
+
+def profile_app(app, *, password, case_id):
+    """Profile one real policy+route request after factory construction, not a benchmark."""
+    bridge = app.extensions['gh11_bridge']
+    if not isinstance(bridge, RegisteredCountryCameraBridge) or case_id not in bridge.cases:
+        raise Refused('registered_country_profile_required')
+    recorder = Timings()
+    client = app.test_client()
+    auth = {'Authorization': 'Basic ' + base64.b64encode(('prototype:' + password).encode()).decode()}
+    phases = {}
+
+    def call(phase, method, path, body=None):
+        recorder.phase = phase
+        with recorder.measure('phase_total'):
+            response = client.open(path, method=method, json=body, headers=auth)
+            result = response.get_json()
+            if response.status_code != 200 or not isinstance(result, dict):
+                raise Refused('profile_request_refused')
+        phases[phase] = next(row['inclusive_s'] for row in recorder.report()
+                             if row['phase'] == phase and row['operation'] == 'phase_total')
+        return result
+
+    with ExitStack() as contexts:
+        for owner, name, label, native in (
+            (bridge, 'verify', 'country_verify', False),
+            (bridge, 'policy', 'country_policy', False),
+            (bridge, 'binding', 'country_binding', False),
+            (bridge, '_scan', 'selected_way_scan', False),
+            (bridge._native, 'verify', 'native_identity_revalidation', False),
+            (bridge._native, 'validate', 'independent_result_validation', False),
+            (bridge._native, '_execute', 'java_route_batch', True),
+        ):
+            contexts.enter_context(recorder.wrap(owner, name, label, native_report=native))
+        cases = call('case_inventory', 'GET', '/api/prototype/cases')
+        versions = call('versions', 'GET', '/api/prototype/versions')
+        body = dict(case_id=case_id, app_request=cases['case_requests'][case_id], **{
+            key: versions[key] for key in ('graph_version', 'source_version', 'policy_version')})
+        call('policy', 'POST', '/api/prototype/app-policy', body)
+        result = call('route', 'POST', '/api/prototype/app-route', body)
+        if (result.get('success') is not True or result.get('navigation_allowed') is not False or
+                not result.get('candidates') or
+                any(row.get('forbidden_traversals') != 0 for row in result['candidates'])):
+            raise Refused('profile_preview_contract')
+        recorder.phase = 'final_revalidation'
+        with recorder.measure('phase_total'):
+            bridge.verify(check_source=True)
+
+    rows = recorder.report()
+    counts = {name: sum(row['calls'] for row in rows if row['operation'] == name)
+              for name in ('java_route_batch', 'selected_way_scan', 'independent_result_validation')}
+    if counts != dict(java_route_batch=2, selected_way_scan=1, independent_result_validation=2):
+        raise Refused('profile_fresh_execution_counts')
+    return dict(status='PASS_SELECTED_COUNTRY_PROFILE', phases_s=phases,
+                policy_and_route_s=round(phases['policy'] + phases['route'], 6),
+                timings=rows, counts=counts, native_reported_timings=recorder.native_reports,
+                candidate_count=len(result['candidates']),
+                distances_km=[row['distance_km'] for row in result['candidates']],
+                forbidden_traversals=0, graph_version=versions['graph_version'],
+                source_version=versions['source_version'], policy_version=versions['policy_version'],
+                scope='one_fresh_in_process_request_no_listener_no_cache',
+                nested_inclusive_times_are_not_additive=True,
+                startup_excluded_from_request_counts=True, inputs_revalidated=True,
+                representative_latency_or_capacity_proven=False, coverage='UNVERIFIED',
+                freshness='UNVERIFIED', import_lineage='UNVERIFIED', navigation_allowed=False,
+                automatic_selection_allowed=False, production_migration='NO_GO')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('jar', 'graph', 'config', 'source', 'registry'):
+        parser.add_argument('--' + name, required=True, type=Path)
+    for name in ('source-sha256', 'config-sha256', 'graph-version', 'case-id'):
+        parser.add_argument('--' + name, required=True)
+    args = parser.parse_args()
+    try:
+        started = time.perf_counter()
+        manifest = build_manifest(**{name: getattr(args, name) for name in ('jar', 'graph', 'config', 'source', 'registry')})
+        password = secrets.token_hex(32)
+        app = create_app(manifest, password=password, country_expected=dict(
+            source_sha256=args.source_sha256, config_sha256=args.config_sha256,
+            graph_version=args.graph_version), isolated_country=True)
+        startup_s = time.perf_counter() - started
+        report = profile_app(app, password=password, case_id=args.case_id)
+        report['manifest_and_factory_startup_s'] = round(startup_s, 6)
+        report['profiler_sha256'] = digest(__file__)
+        report['config_sha256'] = manifest['hashes']['config']
+        report['registry_sha256'] = manifest['hashes']['registry']
+    except Exception as error:
+        print(json.dumps(dict(status='REFUSED', error_type=type(error).__name__,
+                              reason='country_profile_failed', navigation_allowed=False,
+                              production_migration='NO_GO')))
+        return 1
+    print(json.dumps(report, sort_keys=True))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -117,8 +117,12 @@ Expected: the saved entry survives reload, the restored complete input still has
 mandatory speed-camera avoidance, the selected-check success status and 0.310 km
 geometry/instructions return, and Start remains disabled. Merely seeing the saved
 entry is not fresh-route validation. Do not clear browser data or alter local-owner
-state during this test; nothing is saved automatically. Phone persistence remains
-pending until the owner reports this result.
+state during this test; nothing is saved automatically. The owner subsequently confirmed this sequence; see the device checkpoint below.
 
-The selected phone unsupported-mandatory-rule refusal check also remains pending.
-These are acceptance checks inside the existing milestones, not new milestones.
+The owner also supplied the unsupported mandatory unpaved-rule refusal screenshot,
+with mandatory camera input preserved and the prior inspection retained. The
+[device checkpoint](UK_COUNTRY_CAMERA_EVIDENCE.md#selected-device-persistence-and-mandatory-rule-refusal--5-december-2026)
+records both results and their evidence limits. The selected phone checklist is
+complete; broad device, coverage and production gates remain open. These checks
+are inside the existing milestones, not new milestones. The next work is the
+[registered preview performance profile](COUNTRY_CAMERA_PERFORMANCE.md).
