@@ -21,7 +21,7 @@ themselves mean another delivery milestone is complete.
 | 2. Isolated application connection | Complete for registered-case preview; operator/phone selected-case evidence only |
 | 3. Mandatory rules across the app | In progress; four original full UK acceptance rows remain open |
 | 4. Expanded hazard and route coverage | Pending; supporting diagnostics exist, general coverage/association proof does not |
-| 5. VPS2 performance | Selected UK latency measured; two-client capacity observation pending |
+| 5. VPS2 performance | Selected UK latency and two-client observation recorded; broader resource/capacity targets remain open |
 | 6. Pixel 6 / Android 14 acceptance | Optimized selected-preview phone checklist complete; updated full application/navigation acceptance pending |
 | 7. Migration and rollback rehearsal | Pending; no production migration authorized |
 
@@ -917,3 +917,17 @@ not broad Milestone 6 or production navigation. No more timing optimization is
 required before the next bounded Milestone 5 check: observe the existing one-worker
 preview under two simultaneous clients. Coverage, freshness, import lineage,
 arbitrary journeys, capacity and migration gates remain open.
+
+**5 December, selected two-client observation complete:** four sequential flows
+had 13.229814s median; simultaneous flows took 26.059691s/15.588668s, group
+26.063578s. All six returned the same 0.310148km candidate with zero forbidden
+traversals and no timeout. This is PASS for the bounded single-worker observation,
+not production capacity, resource headroom or parallel native execution. See
+[COUNTRY_CAPACITY_ACCEPTANCE.md](COUNTRY_CAPACITY_ACCEPTANCE.md).
+
+The current original-scope review and next functional priority are in
+[MIGRATION_GAP_REVIEW.md](MIGRATION_GAP_REVIEW.md): stop extending the selected
+phone/performance checklist; address the declared-region association/coverage
+dependency before expanding general journey eligibility. Do not automatically
+increase workers or resume standalone index/topology research. Broader Milestones
+3–7 remain open and production remains NO_GO.
