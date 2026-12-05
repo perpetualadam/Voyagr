@@ -1,0 +1,215 @@
+"""Parent-to-extract provenance and closed references; real Osmium when supplied."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from unittest.mock import Mock
+
+import pytest
+
+from prototypes.graphhopper11 import region_export as export
+
+RAW = b'''<osm version="0.6">
+<node id="1" lat="0" lon="0"/><node id="2" lat="0" lon="0.002"/>
+<node id="3" lat="0.001" lon="0.001"/><node id="4" lat="0" lon="0.001"/>
+<node id="90" lat="0.00001" lon="0.001"><tag k="highway" v="speed_camera"/></node>
+<way id="10"><nd ref="1"/><nd ref="4"/><nd ref="2"/><tag k="highway" v="residential"/><tag k="surface" v="asphalt"/></way>
+<way id="20"><nd ref="1"/><nd ref="3"/><nd ref="2"/><tag k="highway" v="residential"/><tag k="surface" v="asphalt"/></way>
+<relation id="500"><member type="node" ref="1" role="from"/><member type="node" ref="90" role="device"/>
+<member type="node" ref="4" role="to"/><tag k="type" v="enforcement"/><tag k="enforcement" v="maxspeed"/></relation>
+</osm>'''
+BOUNDS = [-.0001,-.0001,.0021,.0011]
+
+
+@pytest.mark.parametrize('raw', [b'not XML', b'<!DOCTYPE osm><osm version="0.6"/>',
+    '<!DOCTYPE osm><osm version="0.6"/>'.encode('utf-16'), b'<osm version="0.6">\x00</osm>',
+    b'<osm version="0.6"><node id="1"/><node id="1"/></osm>',
+    b'<osm version="0.6"><node id="-1"/></osm>',
+    b'<osm version="0.6"><node id="1"><tag k="a" v="x"/><tag k="a" v="y"/></node></osm>'])
+def test_invalid_xml_or_duplicate_objects_refuse(raw):
+    with pytest.raises(export.ExportRefused): export.parse(raw)
+
+
+def test_closure_includes_every_retained_reference():
+    objects = export.parse(RAW)
+    export.check_closure(objects)
+    assert set(export.parse(export.pack(objects))) == set(objects)
+    del objects[('n', 90)]
+    with pytest.raises(export.ExportRefused, match='reference_closure_incomplete'):
+        export.check_closure(objects)
+
+
+def test_unknown_way_camera_marker_cannot_be_filtered_away():
+    import xml.etree.ElementTree as ET
+    way = ET.fromstring('<way id="80"><tag k="enforcement" v="maxspeed"/></way>')
+    assert export.relevant(way) is True
+
+
+@pytest.mark.parametrize('mode', ['symlink','directory'])
+def test_regular_input_contract(tmp_path, mode):
+    target = tmp_path/'data'; target.write_bytes(b'fixture')
+    path = tmp_path/'input'
+    if mode == 'symlink': path.symlink_to(target)
+    else: path.mkdir()
+    with pytest.raises(export.ExportRefused, match='regular_input_required'): export.identity(path)
+
+
+def test_parent_checksum_mismatch_has_no_output_side_effect(tmp_path):
+    parent = tmp_path/'parent.osm'; parent.write_bytes(RAW)
+    with pytest.raises(export.ExportRefused, match='parent_checksum_mismatch'):
+        export.export_region(parent=parent, parent_sha256='0'*64, output_parent=tmp_path, bounds=BOUNDS)
+    assert not list(tmp_path.glob('gh11-region-export-*'))
+
+
+def test_actual_process_timeout_output_and_stderr_budgets(tmp_path):
+    with pytest.raises(export.ExportRefused, match='process_timeout'):
+        export.run([sys.executable, '-c', 'import time; time.sleep(5)'], tmp_path, .1)
+    with pytest.raises(export.ExportRefused, match='process_output_budget'):
+        export.run([sys.executable, '-c', f'print("x"*{export.MAX_BYTES+1})'], tmp_path, 5)
+    stdout, stderr = export.run([sys.executable, '-c', 'import sys; print("data"); print("warning",file=sys.stderr)'], tmp_path, 5)
+    assert stdout == b'data\n' and stderr == b'warning\n'
+
+
+def test_changed_parent_refuses_and_retains_failure_only(tmp_path, monkeypatch):
+    parent = tmp_path/'parent.osm'; parent.write_bytes(RAW)
+    def changed(*args):
+        parent.write_bytes(RAW + b'\n')
+        return b'osmium test\n', b''
+    monkeypatch.setattr(export, 'run', changed)
+    with pytest.raises(export.ExportRefused, match='export_inputs_changed'):
+        export.export_region(parent=parent, parent_sha256=export.identity(parent)['sha256'], output_parent=tmp_path,
+                             bounds=BOUNDS, osmium=sys.executable)
+    directory = next(tmp_path.glob('gh11-region-export-*'))
+    assert (directory/'failure.json').exists() and not (directory/'export.json').exists()
+
+
+@pytest.fixture
+def osmium():
+    tool = os.environ.get('GH11_OSMIUM_TOOL')
+    if not tool:
+        pytest.skip('Explicit Osmium test binary not supplied')
+    return tool
+
+
+def pbf(tmp_path, osmium, raw=RAW):
+    source = tmp_path/'parent.osm'; source.write_bytes(raw)
+    path = tmp_path/'parent.osm.pbf'
+    subprocess.run([osmium, 'cat', str(source), '-o', str(path)], check=True, capture_output=True, timeout=10)
+    return path
+
+
+def test_real_pbf_export_proves_parentage_and_retains_complete_source(tmp_path, osmium):
+    parent = pbf(tmp_path, osmium)
+    original = parent.read_bytes()
+    directory, report = export.export_region(parent=parent, parent_sha256=hashlib.sha256(original).hexdigest(),
+        output_parent=tmp_path, bounds=BOUNDS, osmium=osmium)
+    assert parent.read_bytes() == original
+    assert report['parent_revalidated'] and report['relevant_parent_reference_closure']
+    assert report['source_assessment']['source_contract'] == 'PASS_SOURCE_ONLY'
+    assert report['source_assessment']['source_camera_records'] == 1
+    assert report['source_assessment']['unresolved_source_camera_records'] == 0
+    assert report['source_sha256'] == export.identity(directory/'source.osm')['sha256']
+    export.check_closure(export.parse((directory/'source.osm').read_bytes()))
+    assert json.loads((directory/'export.json').read_text()) == report
+    assert report['routing_allowed'] is False and report['graph_import_performed'] is False
+    assert directory.stat().st_mode & 0o777 == 0o700
+
+
+def test_real_complete_way_escape_is_retained_but_not_accepted(tmp_path, osmium):
+    parent = pbf(tmp_path, osmium)
+    directory, report = export.export_region(parent=parent, parent_sha256=export.identity(parent)['sha256'],
+        output_parent=tmp_path, bounds=[-.0001,-.0001,.0021,.0001], osmium=osmium)
+    assert (directory/'source.osm').exists()
+    assert report['source_assessment']['source_contract'] == 'BLOCKED'
+    assert report['source_assessment']['reason'] == 'complete_way_geometry_crosses_requested_region'
+
+
+def test_real_standalone_camera_blocks_source_readiness(tmp_path, osmium):
+    raw = RAW.replace(b'<way id="10">', b'<node id="91" lat="0.00002" lon="0.001"><tag k="highway" v="speed_camera"/></node><way id="10">')
+    parent = pbf(tmp_path, osmium, raw)
+    _, report = export.export_region(parent=parent, parent_sha256=export.identity(parent)['sha256'],
+        output_parent=tmp_path, bounds=BOUNDS, osmium=osmium)
+    assert report['source_assessment']['source_contract'] == 'BLOCKED'
+    assert report['source_assessment']['reason'] == 'source_camera_records_unresolved'
+
+
+def test_way_camera_marker_blocks_source_screen(tmp_path):
+    path = tmp_path/'source.osm'
+    path.write_bytes(RAW.replace(b'v="residential"', b'v="speed_camera"', 1))
+    report = export.screen(path, BOUNDS)
+    assert report['source_contract'] == 'BLOCKED'
+    assert report['unresolved_source_camera_records'] > 0
+
+
+def test_nonconverging_parent_closure_never_emits_success_receipt(tmp_path, monkeypatch):
+    import xml.etree.ElementTree as ET
+    parent = tmp_path/'parent.osm'; parent.write_bytes(RAW)
+    count = [0]
+    def protocol(command, directory, timeout):
+        operation = command[1]
+        if operation == '--version': return b'osmium test\n', b''
+        if operation == 'extract': return RAW, b''
+        source = Path(next(item.split('=',1)[1] for item in command if item.startswith('--id-osm-file=')))
+        if operation == 'getid': return source.read_bytes(), b''
+        count[0] += 1
+        root = ET.Element('osm', version='0.6')
+        relation = ET.SubElement(root, 'relation', id=str(600+count[0]))
+        ET.SubElement(relation, 'member', type='node', ref='1', role='via')
+        ET.SubElement(relation, 'tag', k='type', v='restriction')
+        return ET.tostring(root), b''
+    monkeypatch.setattr(export, 'run', protocol)
+    with pytest.raises(export.ExportRefused, match='closure_round_limit'):
+        export.export_region(parent=parent, parent_sha256=export.identity(parent)['sha256'], output_parent=tmp_path,
+                             bounds=BOUNDS, osmium=sys.executable)
+    assert count[0] == export.MAX_ROUNDS
+    directory = next(tmp_path.glob('gh11-region-export-*'))
+    assert (directory/'failure.json').exists() and not (directory/'export.json').exists()
+
+
+def test_cli_failure_does_not_leak_parent_path(tmp_path):
+    private = tmp_path/'private-operator-path.pbf'
+    result = subprocess.run([sys.executable, '-m', 'prototypes.graphhopper11.region_export',
+        '--parent', str(private), '--parent-sha256', '0'*64, '--output-parent', str(tmp_path),
+        '--bounds', '0', '0', '.01', '.01'], capture_output=True, text=True, timeout=5)
+    assert result.returncode == 1 and not result.stderr
+    assert json.loads(result.stdout)['status'] == 'REFUSED_REGION_EXPORT'
+    assert str(private) not in result.stdout
+
+
+def test_real_referenced_device_outside_box_is_completed_without_scope_inflation(tmp_path, osmium):
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(RAW)
+    root.extend(ET.fromstring('''<osm>
+      <node id="100" lat="0" lon="0.003"/><node id="102" lat="0" lon="0.004"/>
+      <node id="101" lat="0.00001" lon="0.0035"><tag k="highway" v="speed_camera"/></node>
+      <way id="30"><nd ref="2"/><nd ref="100"/><nd ref="102"/><tag k="highway" v="residential"/><tag k="surface" v="asphalt"/></way>
+      <relation id="600"><member type="way" ref="10" role="from"/><member type="node" ref="2" role="via"/><member type="way" ref="30" role="to"/><tag k="type" v="restriction"/><tag k="restriction" v="no_u_turn"/></relation>
+      <relation id="601"><member type="node" ref="100" role="from"/><member type="node" ref="102" role="to"/><member type="node" ref="101" role="device"/><tag k="type" v="enforcement"/><tag k="enforcement" v="maxspeed"/></relation>
+    </osm>'''))
+    root[:] = sorted(root, key=lambda item: ('node way relation'.split().index(item.tag), int(item.get('id'))))
+    parent = pbf(tmp_path, osmium, ET.tostring(root))
+    events = []
+    directory, report = export.export_region(parent=parent, parent_sha256=export.identity(parent)['sha256'],
+        output_parent=tmp_path, bounds=BOUNDS, osmium=osmium, progress=events.append)
+    objects = export.parse((directory/'source.osm').read_bytes())
+    assert {('n',101), ('r',600), ('r',601)} <= set(objects)
+    assert report['source_assessment']['source_camera_records'] == 2
+    assert report['source_assessment']['search_geometry_inside_requested_bounds'] is False
+    assert report['requested_bounds'] == BOUNDS and report['routing_allowed'] is False
+    assert [event['state'] for event in events] == ['START','DONE'] * len(report['executions'])
+
+
+def test_real_changed_child_refuses_success_receipt(tmp_path, osmium, monkeypatch):
+    parent = pbf(tmp_path, osmium)
+    original = export.screen
+    def changed(path, bounds):
+        report = original(path, bounds)
+        path.write_bytes(path.read_bytes()+b'\n')
+        return report
+    monkeypatch.setattr(export, 'screen', changed)
+    with pytest.raises(export.ExportRefused, match='exported_source_changed'):
+        export.export_region(parent=parent, parent_sha256=export.identity(parent)['sha256'], output_parent=tmp_path,
+                             bounds=BOUNDS, osmium=osmium)
+    assert not list(tmp_path.glob('gh11-region-export-*/export.json'))

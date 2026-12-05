@@ -19,6 +19,7 @@ on:
       - 'tests/test_gh11_camera_provenance.py'
       - 'tests/test_gh11_hazard_inventory.py'
       - 'tests/test_gh11_coverage_evidence.py'
+      - 'tests/test_gh11_region_export.py'
       - 'tests/test_gh11_country_browser.py'
       - 'tests/test_gh11_country_camera_bridge.py'
       - 'tests/test_gh11_country_camera_pilot.py'
@@ -162,3 +163,21 @@ jobs:
           echo "8462f758d9ea49edaded557cec5c687a0a24f004ec371cd4daaeb0534824ea33  $RUNNER_TEMP/graphhopper-web-11.1.jar" | sha256sum --check
       - name: Test generated graph through Unix-socket WSGI service and remove it
         run: python -m prototypes.graphhopper11.container.smoke --image voyagr-gh11-package-ci --jar "$RUNNER_TEMP/graphhopper-web-11.1.jar" --workspace "$RUNNER_TEMP"
+
+  region-source-export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Install isolated source-export test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends osmium-tool
+          python -m pip install pytest
+      - name: Test retained exports against real synthetic PBFs
+        run: |
+          export GH11_OSMIUM_TOOL="$(command -v osmium)"
+          python -m pytest -q tests/test_gh11_region_export.py

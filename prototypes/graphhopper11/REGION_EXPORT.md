@@ -1,0 +1,80 @@
+# Observed bounded OSM region export
+
+Operator-only source stage for the pinned-record regional preview. It accepts an
+existing local parent OSM/PBF with an expected SHA256, not a URL or request body.
+It writes a new mode-0700 directory and does not import a graph, start a listener,
+change a service or grant routing authority. The parent and tool are read only.
+The owner VPS artifact selects a fixed public Ecclesfield box around the existing
+test journey; it does not use private GPS or silently expand that box.
+
+## Retained parentage and closure
+
+The exporter hashes the regular parent before work, before each fixed Osmium
+command and after completion, checking inode/size/mtime/ctime as well. Final-
+component symlinks/nonregular files refuse. Tool bytes and observer code are
+similarly checked; version output, code identities, timings and stdout/stderr
+hashes enter `export.json`. These are operator-observed provenance, not a signed
+issuer attestation or a seal on every shared library/kernel component.
+
+1. Run `osmium extract --strategy=complete_ways` for the requested box.
+2. Retain all extracted nodes, highway/railway ways, enforcement/restriction
+   contexts and unsupported camera markers. Unrelated building ways and ordinary
+   route/multipolygon relations are not interpreted as car hazards.
+3. Query the pinned parent for direct parents of all retained objects. Retain
+   enforcement/restriction relations, including unsupported layouts.
+4. Retrieve every retained object from the same parent with `getid --add-referenced`.
+   Keep full tags, require agreement for existing objects, and verify every node,
+   way and relation reference is present. Repeat until a fixed point, at most
+   three rounds. Newly referenced objects retain their tags and members even
+   outside the original box. No object is clipped or missing member invented.
+
+A missing reference, changed parent/tool/observer, budget overrun or nonconvergent
+closure refuses and retains `failure.json`, not a success receipt. Commands have
+separate bounded stdout/stderr, process-group cleanup, 120-second wall/CPU limits
+and a 2GiB child address-space cap; the overall command budget is 600 seconds.
+The source/output cap is 2MiB, retained objects 8,192, requested spans at most
+0.05 degrees each. These are explicit operator-test limits, not country capacity
+claims. Raw bounded diagnostics stay in private `.stderr` files; CLI failure
+output does not disclose source paths or raw logs. CLI progress uses stderr and
+its structured final result uses stdout.
+
+## Source readiness is a separate result
+
+`RETAINED_REGION_EXPORT` means export provenance/closure was observed. It always
+reports `routing_allowed:false`, `native_association_verified:false`,
+`graph_import_performed:false` and production `NO_GO`.
+
+The source assessment uses the existing bounded XML/source geometry and explicit
+camera-relation parser and records their code hashes. Standalone or otherwise
+unresolved camera records, unsupported way-level markers, absent camera categories,
+source-parser/geometry budgets and incompatible native way IDs remain blocked.
+Ordinary signal nodes are not counted as cameras. No unresolved record is removed
+merely to make the assessment pass.
+
+Complete ways or relation closure can introduce geometry outside the requested
+box. The exporter records that as blocked; it does not inflate the claimed region
+or assume that a box around endpoints covers the searched graph. A subsequent
+import would still need the regional adapter's independent complete native/source
+inventory and graph-containment checks. Source-only success is not graph or turn/
+legal/freshness/physical-camera proof, and an extract is not a guarantee that every
+OSM database or physical hazard relevant to a geographic area was captured.
+
+The retained `source.osm` is read-only after successful export. Do not change it
+and reuse its receipt. Real-region adoption requires a separately observed import
+bound to that child digest and the parent/export receipt; the existing country
+graph cannot substitute its two selected camera proofs. No import command or
+service deployment is included in this change.
+
+## Verification and use
+
+Tests use real synthetic PBFs through Osmium 1.18.0, including off-box referenced
+camera devices, unresolved standalone records and way escape. Process/contract
+checks cover timeout/output bounds, input/child changes, duplicate objects/tags,
+nonconvergent closure, missing references and failure redaction. A dedicated CI
+job installs Osmium and runs these fixtures without any map download.
+
+The owner command needs the already-installed `osmium` and standard Python only.
+It hashes the pinned UK parent, runs the bounded export in a new directory and
+prints the source assessment. Send that result before considering any import.
+A BLOCKED assessment is retained evidence of a specific dependency, not a request
+to weaken the regional gate or start another unrelated topology investigation.
