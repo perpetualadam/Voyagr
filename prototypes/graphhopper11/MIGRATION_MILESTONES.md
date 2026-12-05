@@ -818,3 +818,14 @@ The owner command targets the public Ecclesfield area in a new private directory
 No graph import, service change or routing authority is included. Real-data output
 is pending; source-only success still requires a separately observed import and
 complete native/source inventory before regional execution can be enabled.
+## Bounded snapshot regional execution — 5 December 2026
+
+The owner chose pinned OSM camera records, refusing unresolved associations.
+[REGIONAL_SNAPSHOT_PREVIEW.md](REGIONAL_SNAPSHOT_PREVIEW.md) implements new two-point
+journeys within a completely observed small snapshot graph rather than requiring
+the seed's exact visits. Full-graph containment, all source camera associations,
+operator validity, every candidate validator and fresh restoration are required.
+This is a working bounded Milestones 3/4 slice. The retained country graph still
+lacks the required complete regional import/inventory; real-region adoption and
+full app/network integration remain pending. Existing registered previews,
+navigation and production are unchanged.
