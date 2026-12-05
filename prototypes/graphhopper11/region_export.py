@@ -21,6 +21,7 @@ import xml.etree.ElementTree as ET
 MAX_BYTES = 2 * 1024 * 1024
 MAX_OBJECTS = 8192
 MAX_ROUNDS = 3
+MAX_REFERENCE_PASSES = 12
 _LOADED_VERSION = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
@@ -61,6 +62,8 @@ def parse(raw):
         raise ExportRefused('xml_contract') from None
     if root.tag != 'osm' or root.get('version') != '0.6' or len(root) > MAX_OBJECTS or sum(1 for _ in root.iter()) > 100000:
         raise ExportRefused('xml_contract')
+    if any(value is not None and value.strip() for item in root.iter() for value in (item.text, item.tail)):
+        raise ExportRefused('xml_object_text_unsupported')
     objects = {}
     for item in root:
         if item.tag == 'bounds':
@@ -99,7 +102,14 @@ def relevant(item):
 def pack(objects):
     root = ET.Element('osm', version='0.6', generator='voyagr-observed-region-export')
     for key in sorted(objects, key=lambda key: ('nwr'.index(key[0]), key[1])):
-        root.append(copy.deepcopy(objects[key]))
+        item = copy.deepcopy(objects[key])
+        for element in item.iter():
+            element.text = None
+            element.tail = None
+            attributes = sorted(element.attrib.items())
+            element.attrib.clear()
+            element.attrib.update(attributes)
+        root.append(item)
     raw = ET.tostring(root, encoding='utf-8', xml_declaration=True)
     if len(raw) > MAX_BYTES or len(objects) > MAX_OBJECTS:
         raise ExportRefused('retained_source_budget')
@@ -110,18 +120,66 @@ def object_signature(item):
     return (item.tag, sorted(item.attrib.items()), [(child.tag, sorted(child.attrib.items())) for child in item])
 
 
+def references(item):
+    found = set()
+    for child in item:
+        if child.tag == 'nd':
+            kind, ref = 'n', child.get('ref')
+        elif child.tag == 'member':
+            kind = {'node':'n', 'way':'w', 'relation':'r'}.get(child.get('type'))
+            ref = child.get('ref')
+        else:
+            continue
+        if kind is None or not isinstance(ref, str) or not re.fullmatch(r'[1-9][0-9]{0,18}', ref):
+            raise ExportRefused('reference_closure_incomplete')
+        found.add((kind, int(ref)))
+    return found
+
+
 def check_closure(objects):
-    for item in objects.values():
-        for child in item:
-            if child.tag == 'nd':
-                kind, ref = 'n', child.get('ref')
-            elif child.tag == 'member':
-                kind = {'node':'n', 'way':'w', 'relation':'r'}.get(child.get('type'))
-                ref = child.get('ref')
-            else:
-                continue
-            if kind is None or not isinstance(ref, str) or not re.fullmatch(r'[1-9][0-9]{0,18}', ref) or (kind, int(ref)) not in objects:
-                raise ExportRefused('reference_closure_incomplete')
+    if any(key not in objects for item in objects.values() for key in references(item)):
+        raise ExportRefused('reference_closure_incomplete')
+
+
+def complete_references(objects, fetch, verified=None):
+    """Complete relations, then ways/nodes using single-type, nonrecursive reads.
+
+    verified is private to one export of the same revalidated parent. No file,
+    previous attempt or request can supply cached definitions to the CLI.
+    """
+    verified = {} if verified is None else verified
+    completed = copy.deepcopy(objects)
+
+    def retrieve(keys):
+        if len(set(completed) | keys) > MAX_OBJECTS:
+            raise ExportRefused('reference_object_budget')
+        for kind in 'rwn':
+            selected = {key for key in keys if key[0] == kind}
+            missing = selected - set(verified)
+            if missing:
+                received = fetch(missing)
+                if set(received) != missing:
+                    raise ExportRefused('referenced_object_missing_or_unexpected')
+                verified.update(copy.deepcopy(received))
+            for key in selected:
+                if key in completed and object_signature(completed[key]) != object_signature(verified[key]):
+                    raise ExportRefused('referenced_object_disagreement')
+                completed[key] = copy.deepcopy(verified[key])
+        pack(completed)  # Keep the existing byte/object bounds at each stage.
+
+    pending = {key for key in completed if key[0] == 'r'}
+    while pending:
+        retrieve(pending)
+        pending = {key for item in completed.values() if item.tag == 'relation'
+                   for key in references(item) if key[0] == 'r' and key not in completed}
+    way_keys = {key for key in completed if key[0] == 'w'}
+    way_keys.update(key for item in completed.values() if item.tag == 'relation' for key in references(item) if key[0] == 'w')
+    retrieve(way_keys)
+    node_keys = {key for key in completed if key[0] == 'n'}
+    node_keys.update(key for item in completed.values() for key in references(item) if key[0] == 'n')
+    retrieve(node_keys)
+    check_closure(completed)
+    return completed
 
 
 def child_limits(cpu):
@@ -201,8 +259,10 @@ def run(command, directory, timeout):
                 termination_signal = signal.Signals(-returncode).name
             except ValueError:
                 termination_signal = 'UNKNOWN_SIGNAL'
+        reference_type = next((arg.split('=',1)[1] for arg in command
+                               if arg.startswith('--default-type=') and arg.split('=',1)[1] in ('node','way','relation')), None)
         operation = command[1] if len(command) > 1 and command[1] in ('--version','extract','getparents','getid') else 'subprocess'
-        diagnostic = dict(operation=operation, pid=process.pid if process is not None else None,
+        diagnostic = dict(operation=operation, reference_type=reference_type, pid=process.pid if process is not None else None,
             started_at_epoch=started_epoch, finished_at_epoch=time.time(), returncode=returncode,
             observed_returncode_before_cleanup=observed_returncode, termination_signal=termination_signal,
             controller_reason=controller_reason, cleanup_signal_sent=cleanup_signal_sent,
@@ -282,6 +342,8 @@ def export_region(*, parent, parent_sha256, output_parent, bounds, osmium=None, 
     directory = Path(tempfile.mkdtemp(prefix='gh11-region-export-', dir=output_parent))
     started = time.monotonic()
     executions = []
+    verified = {}
+    reference_passes = 0
     def invoke(args):
         # Parent/binary bytes are rechecked at completion; metadata is also
         # compared before each command by identity (including ctime/inode).
@@ -291,14 +353,14 @@ def export_region(*, parent, parent_sha256, output_parent, bounds, osmium=None, 
         if remaining <= 0:
             raise ExportRefused('export_total_budget')
         if progress is not None:
-            progress(dict(operation=args[0], state='START', command=len(executions)+1))
+            progress(dict(operation=args[0], reference_type=next((arg.split('=',1)[1] for arg in args if arg.startswith('--default-type=')), None), state='START', command=len(executions)+1))
         before = time.monotonic()
         stdout, stderr = run([str(tool), *args], directory, min(120, remaining))
         (directory/f'command-{len(executions)+1}.stderr').write_bytes(stderr)
-        executions.append(dict(operation=args[0], seconds=round(time.monotonic()-before, 6),
+        executions.append(dict(operation=args[0], reference_type=next((arg.split('=',1)[1] for arg in args if arg.startswith('--default-type=')), None), seconds=round(time.monotonic()-before, 6),
             stdout_sha256=hashlib.sha256(stdout).hexdigest(), stderr_sha256=hashlib.sha256(stderr).hexdigest()))
         if progress is not None:
-            progress(dict(operation=args[0], state='DONE', seconds=executions[-1]['seconds']))
+            progress(dict(operation=args[0], reference_type=executions[-1]['reference_type'], state='DONE', seconds=executions[-1]['seconds']))
         return stdout
     try:
         version_raw = invoke(['--version'])
@@ -310,6 +372,20 @@ def export_region(*, parent, parent_sha256, output_parent, bounds, osmium=None, 
         if not any(key[0] == 'w' for key in objects):
             raise ExportRefused('no_selected_ways')
         source = directory / 'source.osm'
+        def fetch(keys):
+            nonlocal reference_passes
+            if reference_passes >= MAX_REFERENCE_PASSES:
+                raise ExportRefused('reference_pass_budget')
+            reference_passes += 1
+            kinds = {key[0] for key in keys}
+            if len(kinds) != 1 or not kinds <= {'n','w','r'}:
+                raise ExportRefused('reference_type_contract')
+            kind = next(iter(kinds))
+            lookup = directory / ('lookup-' + kind + '.ids')
+            lookup.write_text(''.join(prefix+str(value)+'\n' for prefix,value in sorted(keys)))
+            return parse(invoke(['getid', '--no-progress', '--id-file=' + str(lookup),
+                '--default-type=' + {'n':'node','w':'way','r':'relation'}[kind],
+                '--output-format=osm', str(parent)]))
         ancestry_path = directory / 'relation-ancestry.ids'
         for round_number in range(1, MAX_ROUNDS+1):
             before_keys = set(objects)
@@ -328,8 +404,7 @@ def export_region(*, parent, parent_sha256, output_parent, bounds, osmium=None, 
             if len(ancestry) > MAX_OBJECTS:
                 raise ExportRefused('relation_ancestry_budget')
             source.write_bytes(pack(objects))
-            completed = parse(invoke(['getid', '--no-progress', '--add-referenced',
-                '--id-osm-file=' + str(source), '--output-format=osm', str(parent)]))
+            completed = complete_references(objects, fetch, verified)
             if any(key not in completed or object_signature(value) != object_signature(completed[key]) for key,value in objects.items()):
                 raise ExportRefused('referenced_object_disagreement')
             check_closure(completed)
@@ -351,13 +426,16 @@ def export_region(*, parent, parent_sha256, output_parent, bounds, osmium=None, 
         report = dict(schema=1, status='RETAINED_REGION_EXPORT', parent_sha256=parent_sha256,
             source_sha256=final_source['sha256'], requested_bounds=bounds,
             initial_selection='simple_one_pass_then_verified_full_reference_completion',
+            reference_completion='single_type_getid_passes_private_per_export_definitions',
+            source_serialization='sorted_attributes_without_formatting_whitespace',
+            reference_passes=reference_passes, verified_object_count=len(verified),
             parent_revalidated=True, relevant_parent_reference_closure=True, closure_rounds=round_number,
             relation_ancestry_count=len(ancestry), relation_ancestry_sha256=identity(ancestry_path)['sha256'],
             counts={name:sum(key[0] == kind for key in objects) for name,kind in [('nodes','n'),('ways','w'),('relations','r')]},
             filtering='all_extracted_nodes_road_rail_ways_enforcement_restriction_relations_plus_full_reference_closure',
             osmium_sha256=tool_identity['sha256'], osmium_version=version_raw.decode(errors='replace').splitlines()[0][:128],
             observer_sha256=observer['sha256'], executions=executions, source_assessment=assessment,
-            limits=dict(closure_rounds=MAX_ROUNDS, source_bytes=MAX_BYTES, retained_objects=MAX_OBJECTS,
+            limits=dict(closure_rounds=MAX_ROUNDS, reference_passes=MAX_REFERENCE_PASSES, source_bytes=MAX_BYTES, retained_objects=MAX_OBJECTS,
                         command_wall_seconds=120, overall_wall_seconds=600, child_address_space_bytes=2*1024**3,
                         child_cpu_seconds=120, child_nice_increment=10, child_core_bytes=0,
                         child_cpu_affinity_count=1, osmium_pool_threads=1),

@@ -151,8 +151,13 @@ def test_nonconverging_parent_closure_never_emits_success_receipt(tmp_path, monk
         operation = command[1]
         if operation == '--version': return b'osmium test\n', b''
         if operation == 'extract': return RAW, b''
+        if operation == 'getid':
+            source = Path(directory)/'source.osm'
+            ids = Path(next(item.split('=',1)[1] for item in command if item.startswith('--id-file='))).read_text().splitlines()
+            requested={(value[0],int(value[1:])) for value in ids}
+            objects=export.parse(source.read_bytes())
+            return export.pack({key:objects[key] for key in requested}), b''
         source = Path(next(item.split('=',1)[1] for item in command if item.startswith('--id-osm-file=')))
-        if operation == 'getid': return source.read_bytes(), b''
         count[0] += 1
         root = ET.Element('osm', version='0.6')
         relation = ET.SubElement(root, 'relation', id=str(600+count[0]))
@@ -329,3 +334,82 @@ def test_real_unsupported_camera_ancestor_cannot_hide_behind_route_relation(tmp_
     baseline,other=export.export_region(**options)
     assert report['source_sha256'] == other['source_sha256']
     assert (baseline/'source.osm').read_bytes() == (directory/'source.osm').read_bytes()
+
+
+def test_typed_completion_handles_nested_cycles_and_reuses_only_checked_definitions():
+    import copy
+    import xml.etree.ElementTree as ET
+    parent=export.parse(RAW)
+    relation=parent[('r',500)]
+    ET.SubElement(relation,'member',type='relation',ref='501',role='context')
+    ET.SubElement(relation,'member',type='way',ref='10',role='context')
+    parent[('r',501)]=ET.fromstring('<relation id="501"><member type="relation" ref="500" role="context"/></relation>')
+    initial={('r',500):copy.deepcopy(parent[('r',500)])}
+    calls=[]
+    def fetch(keys):
+        assert len({key[0] for key in keys}) == 1
+        calls.append(set(keys))
+        return {key:copy.deepcopy(parent[key]) for key in keys}
+    checked={}
+    result=export.complete_references(initial,fetch,checked)
+    export.check_closure(result)
+    assert {('r',500),('r',501),('w',10),('n',1),('n',2),('n',4),('n',90)} == set(result)
+    assert [next(iter(keys))[0] for keys in calls] == ['r','r','w','n']
+    before=len(calls)
+    assert set(export.complete_references(result,fetch,checked)) == set(result)
+    assert len(calls) == before
+    changed=copy.deepcopy(result); changed[('n',1)].set('lat','1')
+    with pytest.raises(export.ExportRefused,match='referenced_object_disagreement'):
+        export.complete_references(changed,fetch,checked)
+
+
+@pytest.mark.parametrize('fault',['missing','extra','changed'])
+def test_typed_lookup_must_match_every_requested_object(fault):
+    import copy
+    initial=export.parse(RAW)
+    def fetch(keys):
+        result={key:copy.deepcopy(initial[key]) for key in keys}
+        if fault=='missing': result.pop(next(iter(result)))
+        elif fault=='extra': result[('n',1)]=copy.deepcopy(initial[('n',1)])
+        else: result[next(iter(result))].set('version','99')
+        return result
+    with pytest.raises(export.ExportRefused):
+        export.complete_references(initial,fetch)
+
+
+@pytest.mark.parametrize('bounds',[BOUNDS,[-.0001,-.0001,.0021,.0001]])
+def test_real_typed_completion_matches_recursive_getid(tmp_path,osmium,monkeypatch,bounds):
+    parent=pbf(tmp_path,osmium)
+    options=dict(parent=parent,parent_sha256=export.identity(parent)['sha256'],output_parent=tmp_path,bounds=bounds,osmium=osmium)
+    current,report=export.export_region(**options)
+    def recursive(objects,fetch,verified=None):
+        path=tmp_path/'recursive-selector.osm'; path.write_bytes(export.pack(objects))
+        output,_=export.run([osmium,'getid','--no-progress','--add-referenced','--id-osm-file='+str(path),
+                             '--output-format=osm',str(parent)],tmp_path,120)
+        result=export.parse(output)
+        export.check_closure(result)
+        return result
+    monkeypatch.setattr(export,'complete_references',recursive)
+    baseline,other=export.export_region(**options)
+    assert (current/'source.osm').read_bytes() == (baseline/'source.osm').read_bytes()
+    assert report['source_sha256'] == other['source_sha256']
+    typed=[row for row in report['executions'] if row['operation']=='getid']
+    assert {row['reference_type'] for row in typed} == {'node','way','relation'}
+    assert len(typed) == report['reference_passes'] <= export.MAX_REFERENCE_PASSES
+
+
+def test_reference_pass_budget_refuses_without_partial_receipt(tmp_path,osmium,monkeypatch):
+    parent=pbf(tmp_path,osmium)
+    monkeypatch.setattr(export,'MAX_REFERENCE_PASSES',1)
+    with pytest.raises(export.ExportRefused,match='reference_pass_budget'):
+        export.export_region(parent=parent,parent_sha256=export.identity(parent)['sha256'],output_parent=tmp_path,
+                             bounds=BOUNDS,osmium=osmium)
+    assert not list(tmp_path.glob('gh11-region-export-*/export.json'))
+
+
+def test_snapshot_serialization_preserves_objects_independent_of_xml_formatting():
+    first=b'<osm version="0.6"><node id="1" lon="0" lat="0"/></osm>'
+    second=b'<osm version="0.6">\n  <node lat="0" id="1" lon="0" />\n</osm>'
+    assert export.pack(export.parse(first)) == export.pack(export.parse(second))
+    with pytest.raises(export.ExportRefused,match='xml_object_text_unsupported'):
+        export.parse(b'<osm version="0.6"><node id="1">discarded text</node></osm>')

@@ -25,11 +25,13 @@ issuer attestation or a seal on every shared library/kernel component.
    relation ancestors. Track otherwise ignored relation ancestors by bounded IDs,
    so an unsupported enforcement parent cannot hide behind a route relation. Retain
    enforcement/restriction relations, including unsupported layouts.
-4. Retrieve every retained object from the same parent with `getid --add-referenced`.
-   Keep full tags, require agreement for existing objects, and verify every node,
-   way and relation reference is present. Repeat until a fixed point, at most
-   three rounds. Newly referenced objects retain their tags and members even
-   outside the original box. No object is clipped or missing member invented.
+4. Retrieve relation definitions, including nested members, then way and node
+   definitions through separate nonrecursive `getid` calls. Keep full tags, require
+   agreement for existing objects, and verify every reference is present. Repeat
+   the parent fixed point at most three rounds. Newly referenced objects retain
+   their tags/members outside the box. Nothing is clipped or invented. Each object
+   is fetched from the parent at least once; checked definitions may be reused
+   only within this export while parent/tool checks remain in force.
 
 A missing reference, changed parent/tool/observer, budget overrun or nonconvergent
 closure refuses and retains `failure.json`, not a success receipt. Commands have
@@ -132,3 +134,40 @@ existing graph, viewer, package or service is changed.
 
 Osmium runtime configuration: https://osmcode.org/libosmium/manual.html#run-time-configuration
 Extraction strategies: https://docs.osmcode.org/osmium/latest/osmium-extract.html
+
+## Split reference completion after the UK getid timeout
+
+The one-CPU owner attempt at `/opt/voyagr-gh11-region-onecpu-GjLxtiyw` passed
+extraction and parent lookup, then its recursive getid hit the controller timeout
+at 120.032483s (120.000076s combined CPU). The controller sent SIGKILL; no matching
+process remained when the owner checked. This is an incomplete source, not an
+import-ready artifact or evidence of OOM. The SSH drop did not determine the result.
+
+The replacement performs bounded single-type, nonrecursive lookups: relations
+until nested references are present, then ways, then nodes. Every requested
+object must be returned exactly, with matching full definitions. Missing or extra
+objects and changed definitions refuse. Cycles terminate through already-known
+IDs. The existing 8,192-object/2MiB limits still apply; an additional 12-pass cap
+bounds reference work across the whole export. The outer three-round/600-second
+budget, per-command 120-second CPU/wall caps, one CPU/pool worker and 2GiB limit
+are unchanged. No recursive command is hidden inside one oversized timeout.
+
+A private per-export definition cache avoids fetching the same verified object
+again in later parent rounds. It cannot be loaded from files or prior attempts
+and is discarded on exit. Parent bytes/metadata and tool/observer are still checked
+before every external command and at completion. Progress and diagnostics identify
+the reference type. Final closure and source readiness checks are unchanged.
+
+OSM XML formatting differs across type-specific tool calls. Export serialization
+therefore removes formatting whitespace and sorts attributes, preserving every
+attribute value and ordered child/member/node list. Non-whitespace object text
+is refused. Real PBF tests compare completed snapshot bytes with recursive getid
+under this shared serialization, rather than relaxing the equality assertion.
+
+The pinned retry is one bounded background job under nohup, with stdin closed,
+retained progress/result files, a job PID and an exit-status marker. It survives
+an SSH disconnect, has no restart loop and starts no service/listener. An existing
+export stops a second launch. Run it once and use the printed file paths after
+reconnecting. Earlier failed directories and all graphs/previews remain untouched.
+UK-scale success remains pending; splitting commands does not guarantee that the
+source fits the unchanged overall budget or passes source assessment.
