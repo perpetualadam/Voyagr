@@ -16,11 +16,14 @@ similarly checked; version output, code identities, timings and stdout/stderr
 hashes enter `export.json`. These are operator-observed provenance, not a signed
 issuer attestation or a seal on every shared library/kernel component.
 
-1. Run `osmium extract --strategy=complete_ways` for the requested box.
+1. Run `osmium extract --strategy=simple` for a one-pass initial selection.
+   This intermediate is not reference-complete and cannot be used as a snapshot.
 2. Retain all extracted nodes, highway/railway ways, enforcement/restriction
    contexts and unsupported camera markers. Unrelated building ways and ordinary
    route/multipolygon relations are not interpreted as car hazards.
-3. Query the pinned parent for direct parents of all retained objects. Retain
+3. Query the pinned parent for direct parents of all retained objects and visited
+   relation ancestors. Track otherwise ignored relation ancestors by bounded IDs,
+   so an unsupported enforcement parent cannot hide behind a route relation. Retain
    enforcement/restriction relations, including unsupported layouts.
 4. Retrieve every retained object from the same parent with `getid --add-referenced`.
    Keep full tags, require agreement for existing objects, and verify every node,
@@ -97,3 +100,35 @@ sets `oom_verified` true; kernel evidence would be needed to establish OOM.
 The retry keeps the 2GiB address-space, CPU, time, output, region and closure limits.
 Core dumps are disabled to prevent an additional unbounded diagnostic artifact.
 It creates a new private export directory and leaves the first attempt intact.
+
+## CPU-budget observation and bounded retry
+
+The diagnostic attempt at `/opt/voyagr-gh11-region-diagnostic-pcictvpE` observed
+SIGKILL before controller cleanup, no stderr/output, 114.288231s user plus
+6.453555s system CPU (120.741786s total), and only 18.118360s elapsed. This is
+strongly consistent with the 120-second hard CPU limit being consumed by multiple
+threads/cores. It is not kernel-confirmed OOM; RSS is cumulative and does not
+measure the address-space cap. Source extraction/assessment still did not finish.
+
+The child now inherits a verified single CPU selected from the parent's allowed
+affinity set, while the parent affinity stays unchanged. Its clean environment
+fixes documented `OSMIUM_POOL_THREADS=1`. Missing affinity support refuses before
+launch; there is no unrestricted fallback. Diagnostics record the selected CPU
+and verification at exec. The exporter is Linux-only for this bounded mode.
+
+Initial spatial selection now uses Osmium's one-pass `simple` strategy instead
+of completing ways in an initial two-pass command. Existing full-tag getid/reference
+completion and parent/ancestry fixed-point checks remain mandatory before a retained
+snapshot is accepted. Real PBF fixtures compare completed source bytes with the
+old strategy, including off-box geometry and nested unsupported enforcement.
+No missing reference, camera record or boundary escape is waived. Relation ancestry
+IDs have the existing object-count bound and enter the retained provenance.
+
+Address space (2GiB), CPU/wall time (120s per command), overall command budget,
+output/object/closure bounds and the geographic box are unchanged. This controls
+CPU concurrency and splits redundant scanning work; it does not demonstrate that
+the full UK input will fit those budgets. A new private retry is required. No
+existing graph, viewer, package or service is changed.
+
+Osmium runtime configuration: https://osmcode.org/libosmium/manual.html#run-time-configuration
+Extraction strategies: https://docs.osmcode.org/osmium/latest/osmium-extract.html

@@ -124,7 +124,10 @@ def check_closure(objects):
                 raise ExportRefused('reference_closure_incomplete')
 
 
-def child_limits():
+def child_limits(cpu):
+    os.sched_setaffinity(0, {cpu})
+    if os.sched_getaffinity(0) != {cpu}:
+        raise RuntimeError('child_cpu_affinity_failed')
     os.nice(10)
     resource.setrlimit(resource.RLIMIT_AS, (2 * 1024**3, 2 * 1024**3))
     resource.setrlimit(resource.RLIMIT_CPU, (120, 120))
@@ -140,10 +143,19 @@ def run(command, directory, timeout):
     controller_reason = None
     observed_returncode = None
     cleanup_signal_sent = False
+    cpu = None
     try:
+        if not hasattr(os, 'sched_getaffinity') or not hasattr(os, 'sched_setaffinity'):
+            controller_reason = 'cpu_affinity_unavailable'
+            raise ExportRefused(controller_reason)
+        allowed = os.sched_getaffinity(0)
+        if not allowed:
+            controller_reason = 'cpu_affinity_unavailable'
+            raise ExportRefused(controller_reason)
+        cpu = min(allowed)
         process = subprocess.Popen(command, cwd=directory, stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, preexec_fn=child_limits,
-            env={'PATH':os.defpath, 'LANG':'C.UTF-8', 'TZ':'UTC', 'HOME':str(directory), 'TMPDIR':str(directory)})
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, preexec_fn=lambda: child_limits(cpu),
+            env={'PATH':os.defpath, 'LANG':'C.UTF-8', 'TZ':'UTC', 'HOME':str(directory), 'TMPDIR':str(directory), 'OSMIUM_POOL_THREADS':'1'})
         deadline = started + timeout
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ, 'stdout')
@@ -200,7 +212,9 @@ def run(command, directory, timeout):
             child_system_cpu_s=round(usage.ru_stime-before_usage.ru_stime, 6),
             children_cumulative_maxrss=usage.ru_maxrss,
             maxrss_units='KiB_on_Linux_cumulative_not_per_command', oom_verified=False,
-            child_address_space_bytes=2*1024**3, child_cpu_seconds=120, child_core_bytes=0)
+            child_address_space_bytes=2*1024**3, child_cpu_seconds=120, child_core_bytes=0,
+            child_cpu_affinity=[cpu] if cpu is not None else [],
+            child_affinity_verified_at_exec=process is not None, osmium_pool_threads=1)
         (Path(directory)/'last-process.stderr').write_bytes(bytes(buffers['stderr'][:65536]))
         (Path(directory)/'last-process.json').write_text(json.dumps(diagnostic, sort_keys=True))
 
@@ -288,23 +302,31 @@ def export_region(*, parent, parent_sha256, output_parent, bounds, osmium=None, 
         return stdout
     try:
         version_raw = invoke(['--version'])
-        raw = invoke(['extract', '--no-progress', '--strategy=complete_ways',
+        raw = invoke(['extract', '--no-progress', '--strategy=simple',
             '--bbox=' + ','.join(str(value) for value in bounds), '--output-format=osm', str(parent)])
         all_initial = parse(raw)
         objects = {key:item for key,item in all_initial.items() if relevant(item)}
+        ancestry = {key[1] for key in all_initial if key[0] == 'r'}
         if not any(key[0] == 'w' for key in objects):
             raise ExportRefused('no_selected_ways')
         source = directory / 'source.osm'
+        ancestry_path = directory / 'relation-ancestry.ids'
         for round_number in range(1, MAX_ROUNDS+1):
             before_keys = set(objects)
+            before_ancestry = set(ancestry)
+            ancestry_path.write_text(''.join('r'+str(key)+'\n' for key in sorted(ancestry)))
             source.write_bytes(pack(objects))
             parents = parse(invoke(['getparents', '--no-progress', '--id-osm-file=' + str(source),
-                                   '--output-format=osm', str(parent)]))
+                                   '--id-file=' + str(ancestry_path), '--output-format=osm', str(parent)]))
             for key, item in parents.items():
+                if item.tag == 'relation':
+                    ancestry.add(key[1])
                 if item.tag == 'relation' and relevant(item):
                     if key in objects and object_signature(objects[key]) != object_signature(item):
                         raise ExportRefused('parent_object_disagreement')
                     objects[key] = item
+            if len(ancestry) > MAX_OBJECTS:
+                raise ExportRefused('relation_ancestry_budget')
             source.write_bytes(pack(objects))
             completed = parse(invoke(['getid', '--no-progress', '--add-referenced',
                 '--id-osm-file=' + str(source), '--output-format=osm', str(parent)]))
@@ -312,7 +334,10 @@ def export_region(*, parent, parent_sha256, output_parent, bounds, osmium=None, 
                 raise ExportRefused('referenced_object_disagreement')
             check_closure(completed)
             objects = completed
-            if set(objects) == before_keys:
+            ancestry.update(key[1] for key in objects if key[0] == 'r')
+            if len(ancestry) > MAX_OBJECTS:
+                raise ExportRefused('relation_ancestry_budget')
+            if set(objects) == before_keys and ancestry == before_ancestry:
                 break
         else:
             raise ExportRefused('relevant_parent_closure_round_limit')
@@ -325,14 +350,17 @@ def export_region(*, parent, parent_sha256, output_parent, bounds, osmium=None, 
             raise ExportRefused('export_inputs_changed')
         report = dict(schema=1, status='RETAINED_REGION_EXPORT', parent_sha256=parent_sha256,
             source_sha256=final_source['sha256'], requested_bounds=bounds,
+            initial_selection='simple_one_pass_then_verified_full_reference_completion',
             parent_revalidated=True, relevant_parent_reference_closure=True, closure_rounds=round_number,
+            relation_ancestry_count=len(ancestry), relation_ancestry_sha256=identity(ancestry_path)['sha256'],
             counts={name:sum(key[0] == kind for key in objects) for name,kind in [('nodes','n'),('ways','w'),('relations','r')]},
             filtering='all_extracted_nodes_road_rail_ways_enforcement_restriction_relations_plus_full_reference_closure',
             osmium_sha256=tool_identity['sha256'], osmium_version=version_raw.decode(errors='replace').splitlines()[0][:128],
             observer_sha256=observer['sha256'], executions=executions, source_assessment=assessment,
             limits=dict(closure_rounds=MAX_ROUNDS, source_bytes=MAX_BYTES, retained_objects=MAX_OBJECTS,
                         command_wall_seconds=120, overall_wall_seconds=600, child_address_space_bytes=2*1024**3,
-                        child_cpu_seconds=120, child_nice_increment=10, child_core_bytes=0),
+                        child_cpu_seconds=120, child_nice_increment=10, child_core_bytes=0,
+                        child_cpu_affinity_count=1, osmium_pool_threads=1),
             native_association_verified=False, graph_import_performed=False, routing_allowed=False,
             navigation_allowed=False, physical_coverage='UNVERIFIED', production_migration='NO_GO')
         (directory/'export.json').write_text(json.dumps(report, sort_keys=True, indent=2))

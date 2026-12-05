@@ -259,3 +259,73 @@ def test_command_failure_diagnostic_reaches_failure_receipt(tmp_path, monkeypatc
     assert failure['process_diagnostic']['returncode'] == 23
     assert error.value.diagnostic == failure['process_diagnostic']
     assert not (directory/'export.json').exists()
+
+
+def test_child_uses_one_allowed_cpu_and_fixed_pool_without_changing_parent(tmp_path, monkeypatch):
+    before = os.sched_getaffinity(0)
+    monkeypatch.setenv('OSMIUM_POOL_THREADS','99')
+    stdout,_ = export.run([sys.executable,'-c',
+        'import os,json; print(json.dumps({"cpus":sorted(os.sched_getaffinity(0)),"pool":os.environ.get("OSMIUM_POOL_THREADS")}))'],tmp_path,5)
+    child = json.loads(stdout)
+    assert child == {'cpus':[min(before)],'pool':'1'}
+    assert os.sched_getaffinity(0) == before
+    record = json.loads((tmp_path/'last-process.json').read_text())
+    assert record['child_cpu_affinity'] == child['cpus']
+    assert record['child_affinity_verified_at_exec'] is True
+    assert record['child_cpu_seconds'] == 120 and record['child_address_space_bytes'] == 2*1024**3
+
+
+def test_unavailable_affinity_refuses_without_unbounded_fallback(tmp_path, monkeypatch):
+    monkeypatch.delattr(export.os,'sched_getaffinity')
+    launch = Mock(side_effect=AssertionError('no unbounded subprocess permitted'))
+    monkeypatch.setattr(export.subprocess,'Popen',launch)
+    with pytest.raises(export.ExportRefused, match='cpu_affinity_unavailable'):
+        export.run([sys.executable,'-c','pass'],tmp_path,5)
+    launch.assert_not_called()
+    record = json.loads((tmp_path/'last-process.json').read_text())
+    assert record['controller_reason'] == 'cpu_affinity_unavailable' and record['returncode'] is None
+    assert record['child_affinity_verified_at_exec'] is False
+
+
+@pytest.mark.parametrize('bounds', [BOUNDS,[-.0001,-.0001,.0021,.0001]])
+def test_real_one_pass_selection_preserves_final_completed_snapshot(tmp_path, osmium, monkeypatch, bounds):
+    parent=pbf(tmp_path,osmium)
+    options=dict(parent=parent,parent_sha256=export.identity(parent)['sha256'],output_parent=tmp_path,
+                 bounds=bounds,osmium=osmium)
+    current,current_report=export.export_region(**options)
+    original=export.run
+    def two_pass(command,directory,timeout):
+        if len(command)>1 and command[1]=='extract':
+            command=[arg.replace('--strategy=simple','--strategy=complete_ways') for arg in command]
+        return original(command,directory,timeout)
+    monkeypatch.setattr(export,'run',two_pass)
+    baseline,baseline_report=export.export_region(**options)
+    assert (current/'source.osm').read_bytes() == (baseline/'source.osm').read_bytes()
+    assert current_report['source_sha256'] == baseline_report['source_sha256']
+    assert current_report['source_assessment'] == baseline_report['source_assessment']
+    export.check_closure(export.parse((current/'source.osm').read_bytes()))
+    assert current_report['routing_allowed'] is False
+
+
+def test_real_unsupported_camera_ancestor_cannot_hide_behind_route_relation(tmp_path, osmium, monkeypatch):
+    import xml.etree.ElementTree as ET
+    root=ET.fromstring(RAW)
+    root.extend(ET.fromstring('''<osm>
+      <relation id="999"><member type="relation" ref="1000" role="device"/><tag k="type" v="enforcement"/><tag k="enforcement" v="maxspeed"/></relation>
+      <relation id="1000"><member type="way" ref="10" role=""/><tag k="type" v="route"/><tag k="route" v="bus"/></relation>
+    </osm>'''))
+    root[:]=sorted(root,key=lambda item:('node way relation'.split().index(item.tag),int(item.get('id'))))
+    parent=pbf(tmp_path,osmium,ET.tostring(root))
+    options=dict(parent=parent,parent_sha256=export.identity(parent)['sha256'],output_parent=tmp_path,bounds=BOUNDS,osmium=osmium)
+    directory,report=export.export_region(**options)
+    objects=export.parse((directory/'source.osm').read_bytes())
+    assert {('r',999),('r',1000)} <= set(objects)
+    assert report['source_assessment']['source_contract'] == 'BLOCKED'
+    assert report['source_assessment']['unresolved_source_camera_records'] > 0
+    original=export.run
+    def two_pass(command,working,timeout):
+        return original([arg.replace('--strategy=simple','--strategy=complete_ways') for arg in command],working,timeout)
+    monkeypatch.setattr(export,'run',two_pass)
+    baseline,other=export.export_region(**options)
+    assert report['source_sha256'] == other['source_sha256']
+    assert (baseline/'source.osm').read_bytes() == (directory/'source.osm').read_bytes()
