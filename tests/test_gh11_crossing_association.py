@@ -517,3 +517,27 @@ def test_geometry_reader_rejects_non_simple_repeats(tmp_path, refs):
     raw = RAW.replace(b'<nd ref="1"/><nd ref="3"/><nd ref="2"/>', replacement, 1)
     with pytest.raises(source.SurfaceRefused, match='surface_source_geometry_unverified'):
         source_geometry(snapshot(tmp_path, raw))
+
+@pytest.mark.parametrize('count,accepted', [(128, True), (129, False)])
+def test_shared_source_way_ceiling(tmp_path, count, accepted):
+    import xml.etree.ElementTree as ET
+    from prototypes.graphhopper11.surface_routing import source_geometry, MAX_WAYS
+    from prototypes.graphhopper11.crossing_association import MAX_WAYS as CROSSING_MAX_WAYS
+    tree = ET.fromstring(RAW)
+    for way in tree.findall('way'):
+        tree.remove(way)
+    for index in range(count):
+        way = ET.SubElement(tree, 'way', id=str(1000 + index))
+        ET.SubElement(way, 'nd', ref='1')
+        ET.SubElement(way, 'nd', ref='2')
+        ET.SubElement(way, 'tag', k='highway', v='service')
+    snap = snapshot(tmp_path, ET.tostring(tree))
+    assert MAX_WAYS == CROSSING_MAX_WAYS == 128
+    if accepted:
+        assert len(source_geometry(snap)) == count
+        source_memberships(snap)
+    else:
+        with pytest.raises(source.SurfaceRefused):
+            source_geometry(snap)
+        with pytest.raises(source.SurfaceRefused):
+            source_memberships(snap)

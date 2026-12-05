@@ -18,7 +18,9 @@ from prototypes.graphhopper11 import surface_policy as surface
 
 MAX_EDGES = 512
 MAX_POINTS = 4096
-MAX_WAYS = 64
+from prototypes.graphhopper11.regional_bounds import SOURCE_WAY_LIMIT
+
+MAX_WAYS = SOURCE_WAY_LIMIT
 
 
 def identity(value):

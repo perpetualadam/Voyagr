@@ -184,3 +184,14 @@ Reassessment reads this retained file with its exact checksum and original bound
 it does not repeat extraction, expand bounds, import a graph or activate routing.
 Nine ways were observed outside the original box, so closure support alone does not
 establish an eligible regional source.
+
+### Two-boundary retained-source reassessment
+
+`screen(path, selection_bounds, route_bounds=inner,
+export_receipt=receipt_path, export_receipt_sha256=pinned_digest)` can reassess a
+retained export without extraction or import. The original source and export
+receipt must match. Complete ways can extend beyond the original selection;
+the report preserves the false geometry-containment observation rather than
+relabeling it. All camera records are still assessed, including outside records.
+`PASS_SOURCE_ONLY` under this contract means eligible for separately reviewed
+observed-import preparation, not native camera association or routing authority.

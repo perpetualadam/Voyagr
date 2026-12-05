@@ -18,11 +18,17 @@ from prototypes.graphhopper11.isolated_app import LocalJavaBridge, Refused, Poli
 
 _LOADED_VERSION = digest(__file__)
 
+from prototypes.graphhopper11 import regional_bounds
+from prototypes.graphhopper11.regional_bounds import bounds as checked_bounds, contains, export_evidence, validate_candidates
+
+_BOUNDS_LOADED_VERSION = digest(regional_bounds.__file__)
+
 CAMERAS = {'speed_cameras': 'no_speed_cameras', 'red_light_cameras': 'no_red_light_cameras'}
 
 
 class RegionalSnapshotPreview:
-    def __init__(self, native, *, bounds, observed_at_epoch, valid_until_epoch, isolated=False, clock=time.time):
+    def __init__(self, native, *, bounds, observed_at_epoch, valid_until_epoch, isolated=False, clock=time.time,
+                 route_bounds=None, export_receipt=None, export_receipt_sha256=None):
         if isolated is not True or type(native) is not LocalJavaBridge:
             raise Refused('regional_explicit_observed_factory_required')
         if (not isinstance(bounds, list) or len(bounds) != 4 or
@@ -35,21 +41,34 @@ class RegionalSnapshotPreview:
         if native.surface_context is None or native._surface_observation is None:
             raise Refused('regional_full_observed_inventory_required')
         self._native = native
-        self._bounds = copy.deepcopy(bounds)
+        self._bounds = checked_bounds(bounds)
+        self._route_bounds = checked_bounds(route_bounds) if route_bounds is not None else copy.deepcopy(bounds)
+        self._export_path = None
+        self._export_digest = export_receipt_sha256
+        self._export = None
+        if route_bounds is not None:
+            self._export_path = Path(export_receipt) if export_receipt is not None else None
+            self._export = export_evidence(self._export_path, export_receipt_sha256,
+                native.manifest['source_version'], self._bounds, self._route_bounds)
+        elif export_receipt is not None or export_receipt_sha256 is not None:
+            raise Refused('regional_export_evidence_invalid')
         self._start, self._end, self._clock = observed_at_epoch, valid_until_epoch, clock
         if digest(__file__) != _LOADED_VERSION:
             raise Refused('regional_runtime_changed')
         self._code = _LOADED_VERSION
+        if digest(regional_bounds.__file__) != _BOUNDS_LOADED_VERSION:
+            raise Refused('regional_runtime_changed')
+        self._bounds_code = _BOUNDS_LOADED_VERSION
         self._lock = threading.Lock()
         self._inventory, self._count = copy.deepcopy(native._surface_observation)
         # The existing validator requires *every* native base edge, contiguous
         # edge identities and exact source geometry, under an observed import.
         observed, _, _ = native.surface_context.inventory(self._inventory, self._count)
-        if not observed or any(not self._contains_lonlat(point) for row in observed.values() for point in row['geometry']):
+        if not observed or (self._export is None and any(not self._contains_lonlat(point) for row in observed.values() for point in row['geometry'])):
             raise Refused('regional_search_graph_outside_scope')
         # Check source geometry too: a box around endpoints is not graph coverage.
         for points in native.surface_context.ways.values():
-            if any(not self._contains_lonlat([point[0] / 1e7, point[1] / 1e7]) for point in points):
+            if self._export is None and any(not self._contains_lonlat([point[0] / 1e7, point[1] / 1e7]) for point in points):
                 raise Refused('regional_source_outside_scope')
         self._camera_report = associate_inventory(native, self._inventory, self._count)
         if any(row['status'] != 'MATCHED_EXPLICIT_RELATION_AND_OBSERVED_DIRECTION'
@@ -72,13 +91,20 @@ class RegionalSnapshotPreview:
         return west <= point[0] <= east and south <= point[1] <= north
 
     def _memory(self):
-        return version([self._bounds, self._start, self._end, self._inventory, self._count,
+        return version([self._bounds, self._route_bounds, self._export, self._bounds_code, str(self._export_path), self._export_digest, self._start, self._end, self._inventory, self._count,
                         self._camera_report, self._seed, self._registry, self._manifest,
                         self._native.registry, self._native.cases, self._native.manifest])
 
     def verify(self):
         self._native.verify(check_source=True)
         self._native.surface_context.verify()
+        if self._export is not None:
+            if export_evidence(self._export_path, self._export_digest,
+                    self._manifest['source_version'], self._bounds, self._route_bounds) != self._export:
+                raise Refused('regional_export_evidence_invalid')
+        from prototypes.graphhopper11 import regional_bounds
+        if digest(regional_bounds.__file__) != self._bounds_code:
+            raise Refused('regional_runtime_changed')
         now = self._clock()
         if type(now) not in (int, float) or not math.isfinite(now) or not self._start <= now < self._end:
             raise Refused('regional_source_validity_expired_or_future')
@@ -95,7 +121,7 @@ class RegionalSnapshotPreview:
             raise Refused('regional_car_profile_required')
         if len(adapted['visits']) != 2 or adapted['visits'][0] == adapted['visits'][1]:
             raise Refused('regional_two_distinct_points_required')
-        if any(not self._contains_lonlat([point[1], point[0]]) for point in adapted['visits']):
+        if any(not contains(self._route_bounds, [point[1], point[0]]) for point in adapted['visits']):
             raise Refused('regional_request_outside_scope')
         enabled = [row for row in adapted['policy_request']['requirements'] if row['enabled']]
         if (not enabled or any(row['category'] not in CAMERAS or row['mode'] != 'mandatory' for row in enabled)):
@@ -144,6 +170,7 @@ class RegionalSnapshotPreview:
                 adapter = RegisteredAppRequestBridge(execution)
                 result = adapter.calculate('region_request', body,
                     {key: execution.manifest[key] for key in ('graph_version', 'source_version', 'policy_version')}, bypass_cache=True)
+                validate_candidates(result, self._route_bounds)
                 self.verify()
                 result.update(**self.versions, region_scope=self.scope(), cache_policy='bypass_regional_snapshot')
                 reference = dict(schema=1, **self.versions, app_request=copy.deepcopy(body))
@@ -166,9 +193,11 @@ class RegionalSnapshotPreview:
         return self.calculate(reference['app_request'], {key: reference[key] for key in self.versions})
 
     def scope(self):
-        return dict(bounds=copy.deepcopy(self._bounds), source_scope='PINNED_OSM_SNAPSHOT_RECORDS_ONLY',
+        return dict(bounds=copy.deepcopy(self._bounds), route_bounds=copy.deepcopy(self._route_bounds),
+                    export_evidence=copy.deepcopy(self._export), source_scope='PINNED_OSM_SNAPSHOT_RECORDS_ONLY',
                     observed_at_epoch=self._start, valid_until_epoch=self._end,
-                    search_graph='ALL_OBSERVED_BASE_EDGES_INSIDE_BOUNDS',
+                    search_graph=('FULL_OBSERVED_EXTRACT_CANDIDATES_INSIDE_ROUTE_BOUNDS' if self._export is not None
+                                  else 'ALL_OBSERVED_BASE_EDGES_INSIDE_BOUNDS'),
                     physical_camera_coverage='UNVERIFIED', snapshot_completeness_beyond_input='UNVERIFIED',
                     navigation_allowed=False, automatic_selection_allowed=False, production_migration='NO_GO')
 
