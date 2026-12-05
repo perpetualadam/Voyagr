@@ -1,7 +1,7 @@
 # GH11.1 migration milestones
 
-Updated: 2026-11-26. Overall: **NO-GO for production migration**.
-Work continues on PR #540; it is open and unmerged. UK production and GH8 remain
+Updated: 2026-12-05. Overall: **NO-GO for production migration**.
+Work continues on PR #551; it is open and unmerged. UK production and GH8 remain
 unchanged. Each milestone requires recorded evidence; a green test alone does
 not establish physical-phone behaviour or production readiness.
 
@@ -21,8 +21,8 @@ themselves mean another delivery milestone is complete.
 | 2. Isolated application connection | Complete for registered-case preview; operator/phone selected-case evidence only |
 | 3. Mandatory rules across the app | In progress; four original full UK acceptance rows remain open |
 | 4. Expanded hazard and route coverage | Pending; supporting diagnostics exist, general coverage/association proof does not |
-| 5. VPS2 performance | Pending; no capacity result inferred from synthetic tests |
-| 6. Pixel 6 / Android 14 acceptance | Pending for the updated application/navigation; earlier preview screenshots are limited evidence |
+| 5. VPS2 performance | Selected UK latency measured; two-client capacity observation pending |
+| 6. Pixel 6 / Android 14 acceptance | Optimized selected-preview phone checklist complete; updated full application/navigation acceptance pending |
 | 7. Migration and rollback rehearsal | Pending; no production migration authorized |
 
 **Priority reset:** pause further standalone index/boundary/decoder research. Keep
@@ -906,3 +906,14 @@ saving. Prepare a separate optimized viewer for the same finite phone acceptance
 checks. Its acceptance is pending; existing preview, coverage/freshness/lineage,
 capacity and production gates are unchanged. This is evidence within the existing
 performance/app milestones, not a new milestone or migration approval.
+
+**5 December, optimized v3 selected phone slice complete:** owner screenshots on
+18514 support calculation, explicit device save/reload/restore, mandatory unpaved
+refusal with the camera rule retained, disabled saving for the changed request,
+retained old preview/instructions and disabled navigation. See
+[UK_COUNTRY_CAMERA_EVIDENCE.md](UK_COUNTRY_CAMERA_EVIDENCE.md). All eight checks
+passed on fcb27b8a. This closes the finite optimized-preview phone checklist,
+not broad Milestone 6 or production navigation. No more timing optimization is
+required before the next bounded Milestone 5 check: observe the existing one-worker
+preview under two simultaneous clients. Coverage, freshness, import lineage,
+arbitrary journeys, capacity and migration gates remain open.

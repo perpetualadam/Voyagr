@@ -320,3 +320,31 @@ This strengthens the selected-journey performance evidence, with cache/host-load
 bias uncontrolled and representative latency/capacity explicitly unproven. The
 next separate optimized preview requires its own phone acceptance; no current
 viewer or production service was changed by the diagnostic.
+
+### Optimized v3 owner phone acceptance, fcb27b8a
+
+Owner preflight at `/opt/voyagr-gh11-country-optimized-0JfZNCHI` reported
+`PASS_OPTIMIZED_COUNTRY_BROWSER_PREFLIGHT`, 13.120251s policy-plus-route, one
+0.310148km candidate and zero forbidden traversals. It retained one route batch,
+one selected scan, both independent validations and four full/twenty metadata
+identity checks. The owner started the separate v3 viewer and confirmed readiness.
+
+Owner screenshots on Chrome at `127.0.0.1:18514`, 5 December 2026, support this
+finite checklist for `uk_country_forward`:
+
+- Calculation completed with one 0.310km route and the expected preview shape.
+- Following the instructed save/reload/restore sequence, the route was displayed
+  again; the saved entry timestamp shown was `2026-12-05T16:59:28.176...`.
+- Complete-request mode was checked, `avoid_unpaved:true` was added, and the
+  existing mandatory speed-camera rule remained visible.
+- The final message refused the changed rules while retaining the previous route
+  and Ecclesfield Road/Cowley View Road instructions for inspection.
+- Saving the changed request was visibly disabled. Navigation remained disabled.
+
+The initial generic 422 was followed by successful calculation after enabling
+complete-request mode. An intermediate “Settings unavailable” message alone was
+not accepted as proof; later screenshots showed the expected rule refusal and
+disabled saving. This records owner-observed screenshots and sequence, not a
+captured network trace, measured phone latency, restart compatibility or general
+camera/legal compliance. Screenshot originals remain in the conversation.
+All eight PR checks passed on fcb27b8a when reviewed after this acceptance.
