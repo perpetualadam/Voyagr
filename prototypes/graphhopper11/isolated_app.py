@@ -850,6 +850,7 @@ def create_app(manifest, *, password, java="java", timeout=60, heap_mb=512,
                 bindings[name] = bridge.binding(name)  # Legacy anchor-only preview.
         return jsonify(case_requests=templates, cases=list(bridge.cases), policy_categories=list(CATEGORIES), case_settings={name: bridge.settings(name) for name in bridge.cases},
                        case_bindings=bindings,
+                       viewer_request_budget_ms=90000 if country_mode else 35000,
                        navigation_allowed=False)
 
     @app.post("/api/prototype/route")
