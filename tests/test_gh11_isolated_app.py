@@ -737,6 +737,7 @@ def test_policy_preflight_rejects_route_only_fields_but_preserves_mandatory_refu
 def test_rule_ui_metadata_and_manifest_binding_fail_closed(app, manifest, name):
     from prototypes.graphhopper11.policy_compiler import CATEGORIES
     registry = app.test_client().get('/api/prototype/cases',headers=AUTH).get_json()
+    assert registry['viewer_request_budget_ms'] == 35000
     assert registry['policy_categories'] == list(CATEGORIES)
     assert len(set(registry['policy_categories'])) == 13
     assert set(manifest['viewer_hashes']) == {'isolated_viewer.js','isolated_viewer.html'}

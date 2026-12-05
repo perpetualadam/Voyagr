@@ -23,13 +23,13 @@ maneuvers:row.instruction_details.map(item=>({type:8,instruction:item.name,lengt
 avoidance_assessment:{geometry_valid:true,geometry_binding:AI.geometryBinding({geometry,geometry_precision:6}),checked_at:1,status:'UNVERIFIED',requirements:reply.policy_report?reply.policy_report.selected.requirements.map(row=>({...row,status:row.enabled?'UNVERIFIED':'DISABLED'})):[]},
 routing_context:{graph_version:reply.graph_version,source_version:reply.source_version,policy_version:reply.policy_version,request_binding:reply.request_binding},gh11_evidence:row,navigation_allowed:false,automatic_selection_allowed:false};
 })};}
-async function start(routeReply,fixedSettings=settings,policyCategories=['motorways','railway_crossings','tolls'],caseRequests={}){
+async function start(routeReply,fixedSettings=settings,policyCategories=['motorways','railway_crossings','tolls'],caseRequests={},registryExtra={}){
     routeReply={plan_reference:{...reference(),selected_settings:fixedSettings},selected_settings:fixedSettings,request_binding:'a'.repeat(64),...routeReply};
     if(!routeReply.app_preview)routeReply.app_preview=appPreview(routeReply);
     global.VoyagrJourneyPlan=JourneyPlan;global.VoyagrAvoidanceIntegrity=AI;global.VoyagrNavigationSafetyUX=UX;
     document.body.innerHTML=html.match(/<body>([\s\S]*?)<script/)[1];
     global.fetch=jest.fn(async url=>({ok:true,status:200,json:async()=>
-        url.endsWith('/cases')?{case_requests:caseRequests,cases:['public_case'],policy_categories:policyCategories,case_settings:{public_case:fixedSettings},case_bindings:{public_case:'a'.repeat(64)}}:
+        url.endsWith('/cases')?{...registryExtra,case_requests:caseRequests,cases:['public_case'],policy_categories:policyCategories,case_settings:{public_case:fixedSettings},case_bindings:{public_case:'a'.repeat(64)}}:
         url.endsWith('/versions')?{graph_version:'graph',source_version:'source',policy_version:'policy'}:routeReply}));
     // Function scope avoids leaking viewer declarations into the production globals.
     mount(globalThis);
@@ -505,8 +505,8 @@ function completeReply(body){
     if(body.via_points?.length)reply.candidates.forEach(row=>{row.waypoint_indices=[0,1,2];});
     reply.app_preview=appPreview(reply);return reply;
 }
-async function completeReady(){
-    await start({case_id:'public_case',success:true,navigation_allowed:false,graph_version:'graph',source_version:'source',policy_version:'policy',candidates:[candidate()]},settings,undefined,{public_case:completeTemplate});
+async function completeReady(registryExtra={}){
+    await start({case_id:'public_case',success:true,navigation_allowed:false,graph_version:'graph',source_version:'source',policy_version:'policy',candidates:[candidate()]},settings,undefined,{public_case:completeTemplate},registryExtra);
     document.getElementById('calculate').click();await settle();
     const points=document.getElementById('line').getAttribute('points');
     document.getElementById('useCompleteRequest').checked=true;document.getElementById('useCompleteRequest').dispatchEvent(new Event('change'));
@@ -814,4 +814,52 @@ test('an older aborted request cannot overwrite a newer successful preview statu
     expect(document.getElementById('status').textContent).toBe(status);
     expect(document.getElementById('line').getAttribute('points')).toBe(points);
     expect(document.getElementById('strictStart').disabled).toBe(true);
+});
+
+
+test('country preview completes a 36.664 second policy-plus-route request within its fixed budget',async()=>{
+    await completeReady({viewer_request_budget_ms:90000});serveComplete();
+    const served=fetch.getMockImplementation();let signal;
+    jest.useFakeTimers();
+    fetch.mockImplementation((url,options)=>new Promise((resolve,reject)=>{
+        signal=options.signal;
+        signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true});
+        setTimeout(()=>resolve(served(url,options)),url.endsWith('/app-policy')?3491:33173);
+    }));
+    document.getElementById('calculate').click();await settle();
+    jest.advanceTimersByTime(3491);await settle();
+    jest.advanceTimersByTime(31509);await settle();
+    expect(signal.aborted).toBe(false);
+    expect(document.getElementById('status').textContent).toBe('Calculating…');
+    jest.advanceTimersByTime(1664);await settle();
+    expect(document.getElementById('status').textContent).toContain('route(s) passed');
+    expect(document.getElementById('line').getAttribute('points')).not.toBe('');
+    expect(document.getElementById('strictStart').disabled).toBe(true);
+    jest.advanceTimersByTime(90000);await settle();
+    expect(signal.aborted).toBe(false); // Completion clears the extended timer.
+});
+
+test.each(['deadline','settings_change'])('country request remains bounded and cancellable: %s',async cause=>{
+    const points=await completeReady({viewer_request_budget_ms:90000});let signal;
+    fetch.mockImplementation((_url,options)=>new Promise((_resolve,reject)=>{
+        signal=options.signal;
+        signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true});
+    }));
+    jest.useFakeTimers();
+    document.getElementById('calculate').click();await settle();
+    jest.advanceTimersByTime(89999);await settle();
+    expect(signal.aborted).toBe(false);
+    if(cause==='deadline')jest.advanceTimersByTime(1);
+    else document.getElementById('completeRequest').dispatchEvent(new Event('input'));
+    await settle();
+    expect(signal.aborted).toBe(true);
+    if(cause==='deadline')expect(document.getElementById('status').textContent).toContain('timed out');
+    expect(document.getElementById('line').getAttribute('points')).toBe(points);
+    expect(document.getElementById('strictStart').disabled).toBe(true);
+});
+
+test.each([0,-1,90001,Infinity,'90000',null])('invalid viewer budget %s refuses initialization',async budget=>{
+    await start({candidates:[candidate()]},settings,undefined,{}, {viewer_request_budget_ms:budget});
+    expect(document.getElementById('status').textContent).toBe('Viewer request budget refused.');
+    expect(document.getElementById('calculate').disabled).toBe(true);
 });

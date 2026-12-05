@@ -78,5 +78,18 @@ evidence; older operations cannot overwrite newer status. Existing inspection an
 reference remain, saving the interrupted result stays disabled, and navigation
 remains unavailable. Tests cover policy, calculation and restoration timeouts,
 fresh retry and an older abort arriving after a newer successful inspection.
-The 35-second budget is unchanged; country performance and physical-phone route
-rendering still need measurement. No VPS service is updated by this code change.
+A subsequent owner timing run returned HTTP 200 for all phases: cases 1.960s,
+versions 0.002s, policy 3.491s and route 33.172s. Policy plus route took 36.664s,
+exceeding the original shared browser budget of 35s. This establishes a budget
+mismatch for that observed request; it is not a latency benchmark or phone pass.
+
+The explicit country factory now advertises a fixed 90,000ms whole-operation
+budget in its authenticated case response. The default viewer advertises 35,000ms;
+older responses without a budget retain that default. Other values refuse viewer
+initialization. Only the isolated viewer replaces its ticket timer for the fixed
+country budget; the shared production integrity module remains unchanged. The
+same ticket still owns policy and route/restore, settings/owner changes still
+cancel immediately, and finish clears the timer. A 36.664s synthetic response can
+now finish, while an unfinished country request aborts at 90s. This does not make
+native computation faster, extend the server's limits, or guarantee country
+performance. Physical-phone route rendering remains pending. No VPS service is updated by this code change.

@@ -40,6 +40,7 @@ def test_country_factory_auth_origin_legacy_and_cache_boundaries(country_app, mo
     response = client.get('/api/prototype/cases', headers=AUTH)
     assert response.status_code == 200
     assert 'no-store' in response.headers['Cache-Control']
+    assert response.get_json()['viewer_request_budget_ms'] == 90000
     row = response.get_json()['case_requests']['country_east']
     assert row['avoidance_requirements'] == [dict(category='speed_cameras', enabled=True, mode='mandatory')]
     for endpoint in ('route', 'policy', 'restore'):

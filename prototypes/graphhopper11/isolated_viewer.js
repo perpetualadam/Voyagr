@@ -19,6 +19,7 @@ const useComplete=byId('useCompleteRequest'), completeText=byId('completeRequest
 let caseRequests={};
 const settingKeys=['routing_mode','vehicle_type','avoidance_mode','avoidance_requirements','avoid_points','enable_hazard_avoidance','avoid_cameras','avoid_traffic_lights','avoid_railway_crossings','avoid_tolls','avoid_caz','avoid_motorways','avoid_ferries','avoid_unpaved','caz_exempt','include_tolls','include_caz','prefer_scenic','prefer_quiet','route_optimization','max_detour'];
 const costKeys=['electricity_price','energy_efficiency','fuel_category','fuel_efficiency','fuel_price','fuel_price_mode'];
+let requestBudgetMs=35000;
 let versions=null, routes=[], registeredSettings={}, registeredBindings={}, categories=[], operation=0;
 if(!root.VoyagrJourneyPlan||!root.VoyagrStrictRoutePolicyModule||!root.VoyagrNavigationSafetyUX||!root.VoyagrAvoidanceIntegrity){status.textContent='Strict verification unavailable.';return;}
 const integrity=root.VoyagrAvoidanceIntegrity;
@@ -234,6 +235,12 @@ async function calculateCase(saved){
     }catch(_){clearJourneyPreview();return;}
     pendingJourneyToken=journeyToken;
     const ticket=integrity.begin(root.localStorage), owned=++operation, fetchOptions=integrity.fetchOptions(ticket);
+    // Only the authenticated country factory advertises this fixed preview budget.
+    // Keep the timer on the integrity ticket so invalidation still cancels it.
+    if(requestBudgetMs===90000&&ticket.controller){
+        integrity.finish(ticket);
+        ticket.timer=root.setTimeout(()=>ticket.controller.abort(),requestBudgetMs);
+    }
     const current=(allowAborted=false)=>{try{return journeyCurrent(journeyToken)&&(!planSession||planSession.current(localOwner))&&owned===operation&&(allowAborted||!ticket.controller||!ticket.controller.signal.aborted)&&integrity.current(ticket,root.localStorage)&&cases.value===ownerCase&&stable(selection(ownerCase))===ownerPolicy;}catch(_){return false;}};
     const selectedSettings=registeredSettings[selectedCase];let selectedBinding=registeredBindings[selectedCase], approved=null;
     calculate.disabled=true;restore.disabled=true;
@@ -356,6 +363,8 @@ byId('restoreSavedPlan').addEventListener('click',async()=>{
     }catch(_){if(planSession.current(owner)&&owned===operation)byId('savedPlanStatus').textContent='Saved reference unavailable; current preview retained.';}
 });
 Promise.all([get('/api/prototype/cases'),get('/api/prototype/versions')]).then(([registry,identity])=>{
+    if(registry.viewer_request_budget_ms!==undefined&&![35000,90000].includes(registry.viewer_request_budget_ms))throw Error('Viewer request budget refused.');
+    requestBudgetMs=registry.viewer_request_budget_ms===90000?90000:35000;
     caseRequests=registry.case_requests||{};useComplete.disabled=Object.keys(caseRequests).length===0;
     registeredSettings=registry.case_settings||{};registeredBindings=registry.case_bindings||{};categories=registry.policy_categories||[];
     if(!Array.isArray(categories)||categories.length>13||new Set(categories).size!==categories.length||categories.some(category=>typeof category!=='string'||!/^[a-z_]{1,32}$/.test(category)))throw Error('Policy categories unavailable.');
