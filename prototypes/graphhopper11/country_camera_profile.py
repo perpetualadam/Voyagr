@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import secrets
+import statistics
 import time
 
 from prototypes.graphhopper11.country_camera_bridge import RegisteredCountryCameraBridge
@@ -226,6 +227,50 @@ def compare_profiles(source, compiled, compilation_s, preparation_s=None, *, bat
                 navigation_allowed=False, automatic_selection_allowed=False, production_migration='NO_GO')
 
 
+def repeat_route_batch(run, runner, repetitions):
+    """Bounded alternating pairs, fresh factories/queries, fail on any drift."""
+    if type(repetitions) is not int or repetitions not in (2, 4, 6):
+        raise Refused('route_batch_repetition_limit')
+    samples = []
+    reference = None
+    for index in range(repetitions):
+        order = ['separate_routes', 'batched_routes']
+        if index % 2:
+            order.reverse()
+        profiles = {}
+        for mode in order:
+            profiles[mode] = run(runner, request_identity_scope=True, batch_routes=mode == 'batched_routes')
+        separate, batched = profiles['separate_routes'], profiles['batched_routes']
+        for profile in (separate, batched):
+            value = profile.get('policy_and_route_s')
+            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+                raise Refused('route_batch_sample_timing')
+        paired = compare_profiles(separate, batched, runner.compilation_s,
+                                  runner.preparation_s, batch_comparison=True)
+        if reference is not None:
+            compare_profiles(reference, separate, runner.compilation_s)
+        else:
+            reference = separate
+        samples.append(dict(pair=index + 1, run_order=order, **profiles,
+                            observed_request_delta_s=paired['observed_request_delta_s']))
+    def distribution(values):
+        return dict(min_s=round(min(values), 6), median_s=round(statistics.median(values), 6),
+                    max_s=round(max(values), 6))
+    deltas = [row['observed_request_delta_s'] for row in samples]
+    return dict(status='PASS_ALTERNATING_ROUTE_BATCH_COMPARISON', samples=samples,
+                repetitions_per_mode=repetitions, alternating_first_mode=True,
+                compilation_s=round(runner.compilation_s, 6),
+                compiled_preparation_s=round(runner.preparation_s, 6),
+                policy_and_route_distribution={mode: distribution([row[mode]['policy_and_route_s'] for row in samples])
+                    for mode in ('separate_routes', 'batched_routes')},
+                paired_delta_distribution=distribution(deltas),
+                batched_faster_pair_count=sum(value > 0 for value in deltas),
+                equivalent_selected_routes=True,
+                order_cache_and_host_load_bias_not_controlled=True,
+                representative_latency_or_capacity_proven=False,
+                navigation_allowed=False, automatic_selection_allowed=False, production_migration='NO_GO')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('jar', 'graph', 'config', 'source', 'registry'):
@@ -239,7 +284,11 @@ def main():
                         help='Compare compiled strict hashing with request-scoped hashing; diagnostic only')
     modes.add_argument('--compare-route-batch', action='store_true',
                         help='Compare request-scoped separate versus paired fresh route queries')
+    parser.add_argument('--route-batch-repetitions', type=int, choices=(2, 4, 6),
+                        help='Alternate first mode across this many fresh pairs; requires --compare-route-batch')
     args = parser.parse_args()
+    if args.route_batch_repetitions is not None and not args.compare_route_batch:
+        parser.error('--route-batch-repetitions requires --compare-route-batch')
     stage = 'manifest'
     try:
         if args.compare_request_identity or args.compare_route_batch:
@@ -274,22 +323,27 @@ def main():
             from prototypes.graphhopper11.compiled_runner import CompiledRunner
             stage = 'compilation'
             with CompiledRunner(args.jar) as runner:
-                stage = 'compiled_strict_profile'
-                strict = run(runner, request_identity_scope=args.compare_route_batch)
-                stage = 'request_identity_profile'
-                scoped = run(runner, request_identity_scope=True, batch_routes=args.compare_route_batch)
-                stage = 'comparison'
-                report = compare_profiles(strict, scoped, runner.compilation_s, runner.preparation_s, batch_comparison=args.compare_route_batch)
-                report['status'] = 'PASS_REQUEST_IDENTITY_COMPARISON'
-                report['read_only_input_mounts_verified'] = True
-                report['compiled_strict'] = report.pop('source_launch')
-                report['compiled_request_identity'] = report.pop('compiled_launch')
-                report['run_order'] = ['compiled_strict', 'compiled_request_identity']
-                if args.compare_route_batch:
-                    report['status'] = 'PASS_ROUTE_BATCH_COMPARISON'
-                    report['separate_routes'] = report.pop('compiled_strict')
-                    report['batched_routes'] = report.pop('compiled_request_identity')
-                    report['run_order'] = ['separate_routes', 'batched_routes']
+                if args.route_batch_repetitions is not None:
+                    stage = 'alternating_route_batch_profiles'
+                    report = repeat_route_batch(run, runner, args.route_batch_repetitions)
+                    report['read_only_input_mounts_verified'] = True
+                else:
+                    stage = 'compiled_strict_profile'
+                    strict = run(runner, request_identity_scope=args.compare_route_batch)
+                    stage = 'request_identity_profile'
+                    scoped = run(runner, request_identity_scope=True, batch_routes=args.compare_route_batch)
+                    stage = 'comparison'
+                    report = compare_profiles(strict, scoped, runner.compilation_s, runner.preparation_s, batch_comparison=args.compare_route_batch)
+                    report['status'] = 'PASS_REQUEST_IDENTITY_COMPARISON'
+                    report['read_only_input_mounts_verified'] = True
+                    report['compiled_strict'] = report.pop('source_launch')
+                    report['compiled_request_identity'] = report.pop('compiled_launch')
+                    report['run_order'] = ['compiled_strict', 'compiled_request_identity']
+                    if args.compare_route_batch:
+                        report['status'] = 'PASS_ROUTE_BATCH_COMPARISON'
+                        report['separate_routes'] = report.pop('compiled_strict')
+                        report['batched_routes'] = report.pop('compiled_request_identity')
+                        report['run_order'] = ['separate_routes', 'batched_routes']
         else:
             stage = 'source_profile'
             report = run()

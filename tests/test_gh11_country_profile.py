@@ -341,3 +341,104 @@ def test_batch_comparison_requires_exact_fresh_work_and_equivalent_evidence(dama
         second['batch_routes'] = False
     with pytest.raises(Refused, match='compiled_profile_equivalence_refused'):
         compare_profiles(first, second, 1, batch_comparison=True)
+
+
+def repeated_fixture():
+    return dict(status='PASS_SELECTED_COUNTRY_PROFILE', comparable_route_sha256='a'*64,
+                graph_version='b'*64, source_version='c'*64, request_sha256='d'*64,
+                config_sha256='e'*64, registry_sha256='f'*64, case_id='selected',
+                counts=dict(java_route_batch=2, selected_way_scan=1, independent_result_validation=2),
+                batch_routes=False, request_identity_scope=True, forbidden_traversals=0,
+                policy_and_route_s=10, navigation_allowed=False, production_migration='NO_GO')
+
+
+def test_repeated_batch_alternates_order_and_reports_paired_distributions():
+    from prototypes.graphhopper11.country_camera_profile import repeat_route_batch
+    runner = Mock(compilation_s=1.0, preparation_s=2.0)
+    calls = []
+    values = iter([10, 8, 12, 11, 9, 6, 7, 8])
+    def run(actual_runner, **options):
+        assert actual_runner is runner and options['request_identity_scope'] is True
+        calls.append(options['batch_routes'])
+        result = repeated_fixture()
+        result.update(batch_routes=options['batch_routes'], policy_and_route_s=next(values))
+        if options['batch_routes']:
+            result['counts']['java_route_batch'] = 1
+        return result
+    report = repeat_route_batch(run, runner, 4)
+    assert calls == [False, True, True, False, False, True, True, False]
+    assert report['repetitions_per_mode'] == 4 and report['batched_faster_pair_count'] == 3
+    assert report['policy_and_route_distribution']['separate_routes'] == dict(min_s=8, median_s=9.5, max_s=11)
+    assert report['policy_and_route_distribution']['batched_routes'] == dict(min_s=6, median_s=7.5, max_s=12)
+    assert report['paired_delta_distribution'] == dict(min_s=-1, median_s=1.5, max_s=3)
+    assert report['samples'][1]['run_order'] == ['batched_routes', 'separate_routes']
+    assert report['representative_latency_or_capacity_proven'] is False
+    assert 'read_only_input_mounts_verified' not in report  # Only the CLI verifies mounts.
+
+
+@pytest.mark.parametrize('damage', ['cross_pair_trace', 'count', 'mode', 'nan', 'negative', 'boolean', 'exception'])
+def test_repeated_batch_refuses_any_damaged_sample_without_partial_summary(damage):
+    from prototypes.graphhopper11.country_camera_profile import repeat_route_batch
+    calls = []
+    def run(runner, **options):
+        calls.append(options['batch_routes'])
+        result = repeated_fixture()
+        result['batch_routes'] = options['batch_routes']
+        if options['batch_routes']:
+            result['counts']['java_route_batch'] = 1
+        if len(calls) >= 3 and damage == 'cross_pair_trace':
+            result['comparable_route_sha256'] = '9' * 64  # Second pair agrees internally but drifts from first.
+        if len(calls) == 3:
+            if damage == 'count': result['counts']['independent_result_validation'] = 1
+            elif damage == 'mode': result['batch_routes'] = False
+            elif damage == 'nan': result['policy_and_route_s'] = float('nan')
+            elif damage == 'negative': result['policy_and_route_s'] = -1
+            elif damage == 'boolean': result['policy_and_route_s'] = True
+            elif damage == 'exception': raise Refused('injected_transport_failure')
+        return result
+    with pytest.raises(Refused):
+        repeat_route_batch(run, Mock(compilation_s=1, preparation_s=2), 4)
+    assert 3 <= len(calls) <= 4
+
+
+@pytest.mark.parametrize('count', [0, 1, 3, 5, 7, 100, True, '4'])
+def test_repeated_batch_is_bounded_before_any_native_work(count):
+    from prototypes.graphhopper11.country_camera_profile import repeat_route_batch
+    run = Mock()
+    with pytest.raises(Refused, match='route_batch_repetition_limit'):
+        repeat_route_batch(run, Mock(), count)
+    run.assert_not_called()
+
+
+def test_repetition_cli_requires_batch_comparison():
+    command = [sys.executable, '-m', 'prototypes.graphhopper11.country_camera_profile']
+    for name in ('jar', 'graph', 'source', 'config', 'registry', 'source-sha256', 'config-sha256', 'graph-version', 'case-id'):
+        command += ['--' + name, 'unused']
+    result = subprocess.run(command + ['--route-batch-repetitions', '4'], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 2 and '--route-batch-repetitions requires --compare-route-batch' in result.stderr
+
+
+def test_real_alternating_pairs_keep_equivalent_routes_and_fresh_work(country_app, compiled):
+    from prototypes.graphhopper11.country_camera_profile import repeat_route_batch
+    from prototypes.graphhopper11.isolated_app import create_app
+    bridge = country_app.extensions['gh11_bridge']
+    apps = []
+    def run(runner, **options):
+        app = create_app(bridge._native.manifest, password=PASSWORD, country_expected=bridge.expected,
+                         isolated_country=True, country_compiled_runner=runner,
+                         country_request_identity_scope=options['request_identity_scope'],
+                         country_batch_routes=options['batch_routes'])
+        apps.append(app)
+        return profile_app(app, password=PASSWORD, case_id='country_east')
+    report = repeat_route_batch(run, compiled, 2)
+    assert report['status'] == 'PASS_ALTERNATING_ROUTE_BATCH_COMPARISON'
+    assert len(apps) == 4 and len({id(app) for app in apps}) == 4
+    assert [row['run_order'] for row in report['samples']] == [
+        ['separate_routes', 'batched_routes'], ['batched_routes', 'separate_routes']]
+    for pair in report['samples']:
+        for mode, count in (('separate_routes', 2), ('batched_routes', 1)):
+            result = pair[mode]
+            assert result['counts'] == dict(java_route_batch=count, selected_way_scan=1, independent_result_validation=2)
+            assert result['identity_verification_counts']['full_identity_revalidation'] == 4
+            assert result['forbidden_traversals'] == 0 and result['navigation_allowed'] is False
+    assert all(app.extensions['gh11_bridge']._native._identity_scope.get() is None for app in apps)

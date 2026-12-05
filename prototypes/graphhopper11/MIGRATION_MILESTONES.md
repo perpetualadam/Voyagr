@@ -893,3 +893,9 @@ fresh compiled process while retaining the separate fresh scan and both
 independent validators. It is off by default and changes no running service.
 Country timing for that experiment remains unmeasured; performance/capacity and
 production migration gates remain open. This adds no migration milestone.
+
+The owner observed equivalent selected routes at 13.576301s batched versus
+16.460154s separate in the first fresh route-pair comparison. The bounded next
+check repeats fresh pairs in alternating order, retaining every validation and
+reporting variation. Its VPS result is pending; no running preview or migration
+gate changes, and no new milestone is introduced.

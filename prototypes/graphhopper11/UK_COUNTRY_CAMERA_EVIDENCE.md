@@ -284,3 +284,20 @@ roughly 0.49s including their surrounding setup across the two batches; they
 were not the main cost. Repeated configuration, initialization and graph loading
 were substantial. No general camera coverage, freshness, import lineage,
 concurrency capacity or navigation acceptance follows from this observation.
+
+### Owner fresh route-pair comparison, 5b7f3627
+
+Retained owner report: `/opt/voyagr-gh11-route-batch-lXjQkS4A/profile.json`.
+`PASS_ROUTE_BATCH_COMPARISON`: separate policy-plus-route 16.460154s, batched
+13.576301s, observed saving 2.883853s (about 17.5%). Both modes returned the same
+one 0.310148km route with zero forbidden traversals. Route batches changed from
+two to one; the fresh scan and both independent validations remained. Each mode
+retained four full identity checks and twenty metadata checks. Read-only mounts
+and detailed native phase timings were verified. Compilation/preparation were
+6.533333s/6.824278s; factory startup was separate from these request timings.
+
+The separate mode ran first in this single paired sample. This supports the
+optimization for the selected journey but does not establish a stable latency
+saving, capacity, broader camera coverage or production readiness. The next
+bounded diagnostic alternates first mode across fresh pairs; the running viewer
+has not been replaced.

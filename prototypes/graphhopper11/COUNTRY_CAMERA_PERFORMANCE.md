@@ -237,3 +237,30 @@ directed trace, geometry, instructions, waypoint indices, distances, durations
 and zero forbidden traversals. Compilation and factory startup remain separate.
 This is one paired sample in fixed order; it makes no latency or capacity claim
 until the owner runs it. The current running viewer remains unchanged.
+
+### Repeated alternating comparison
+
+The owner measured 16.460154s separate versus 13.576301s batched in the first
+paired VPS sample, with equivalent selected routes and unchanged scan/validation
+and identity-check counts. Record it as a single observation, not a guaranteed
+saving.
+
+Use `--compare-route-batch --route-batch-repetitions 4` for four fresh pairs.
+The repetition limit accepts only 2, 4 or 6 pairs, and only with that comparison
+mode. Each pair alternates which mode runs first. Every sample creates a fresh
+factory, performs its own policy and route POSTs, scan, route queries and both
+validators, and must match the other mode and the initial pair's request/route
+and input identities. Any refusal, malformed timing or evidence drift refuses
+the entire aggregate; no failed sample is silently dropped or retried.
+
+The output retains all per-sample details, startup timings and ordered paired
+savings, and reports each mode's request minimum/median/maximum plus the paired
+saving distribution and count of faster batched pairs. Compilation is shared
+once; graph/process/results are not retained between samples. The default pinned
+script runs eight sequential profiles, typically several minutes on the VPS.
+Keep other preview activity idle during the run to reduce interference.
+
+Alternating order balances first-mode placement. It does not flush OS caches,
+control host load, test concurrent requests, or establish representative app
+latency. Factory startup is excluded from the request distribution and retained
+separately. All existing navigation and production gates remain closed.
