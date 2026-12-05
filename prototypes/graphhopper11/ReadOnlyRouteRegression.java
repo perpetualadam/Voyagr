@@ -1017,6 +1017,8 @@ public class ReadOnlyRouteRegression {
     }
 
     public static void main(String[] args) throws Exception {
+        long mainStarted=System.nanoTime();
+        Map<String,Double> phaseTimes=new LinkedHashMap<>();
         require(args.length==3,"expected config, existing graph and fixture JSON");
         var root=new ObjectMapper(new YAMLFactory()).readTree(new File(args[0]));
         var config=Jackson.newObjectMapper().treeToValue(root.get("graphhopper"),GraphHopperConfig.class);
@@ -1043,16 +1045,24 @@ public class ReadOnlyRouteRegression {
         } else require(tests.isArray() && tests.size()>0 && tests.size()<=10,"fixture count limit");
         if(fixture.has("associations")) require(config.getCHProfiles().isEmpty() && config.getLMProfiles().isEmpty(),
             "directed exclusions require unaccelerated prototype configuration");
+        phaseTimes.put("config_fixture_ms",(System.nanoTime()-mainStarted)/1e6);
+        long initStarted=System.nanoTime();
         GraphHopper hopper=new ExclusionHopper();
         try {
             hopper.init(config).setAllowWrites(false);
+            phaseTimes.put("hopper_init_ms",(System.nanoTime()-initStarted)/1e6);
             long start=System.nanoTime();
             require(hopper.load(),"existing graph unavailable; import forbidden");
             double loadMs=(System.nanoTime()-start)/1e6;
+            phaseTimes.put("graph_load_ms",loadMs);
             if(selectedOnly) {
+                long scanStarted=System.nanoTime();
                 var observation=selectedWayInventory(hopper,fixture.get("audit_selected_ways"));
+                phaseTimes.put("selected_inventory_ms",(System.nanoTime()-scanStarted)/1e6);
+                phaseTimes.put("main_to_report_ms",(System.nanoTime()-mainStarted)/1e6);
                 System.out.println("VOYAGR_GH11_REGRESSION "+new ObjectMapper().writeValueAsString(Map.of(
                     "engine_version",Constants.VERSION,"audit_only",true,"selected_way_inventory",observation,
+                    "graph_load_ms",loadMs,"native_phase_timings_ms",phaseTimes,
                     "navigation_allowed",false,"production_migration","NO_GO")));
                 return;
             }
@@ -1071,7 +1081,10 @@ public class ReadOnlyRouteRegression {
                     "navigation_allowed",false,"production_migration","NO_GO")));
                 return;
             }
+            long anchorsStarted=System.nanoTime();
             ((ExclusionHopper)hopper).installAnchorIndex();
+            phaseTimes.put("anchor_setup_ms",(System.nanoTime()-anchorsStarted)/1e6);
+            long associationsStarted=System.nanoTime();
             Map<String,List<Integer>> associations=new LinkedHashMap<>();
             List<Map<String,Object>> evidence=new ArrayList<>();
             if(fixture.has("associations")) {
@@ -1087,16 +1100,22 @@ public class ReadOnlyRouteRegression {
                     associations.put(id,evidenceKeys(row));
                 }
             }
+            phaseTimes.put("associations_ms",(System.nanoTime()-associationsStarted)/1e6);
+            long casesStarted=System.nanoTime();
             List<Map<String,Object>> results=new ArrayList<>();
             for(var test:tests) results.add(runCase(hopper,test,associations));
+            phaseTimes.put("route_cases_ms",(System.nanoTime()-casesStarted)/1e6);
             boolean allPassed=results.stream().allMatch(row->row.get("status").equals("PASS_AVAILABLE_GRAPH_CHECKS"));
-            System.out.println("VOYAGR_GH11_REGRESSION "+Jackson.newObjectMapper().writeValueAsString(Map.of(
+            phaseTimes.put("main_to_report_ms",(System.nanoTime()-mainStarted)/1e6);
+            var output=new LinkedHashMap<String,Object>(Map.of(
                 "engine_version",Constants.VERSION,"java_runtime",System.getProperty("java.version"),
                 "nodes",hopper.getBaseGraph().getNodes(),"edges",hopper.getBaseGraph().getEdges(),
                 "graph_load_ms",loadMs,"associations",evidence,"cases",results,
                 "all_available_graph_checks_passed",allPassed,"production_migration","NO_GO",
                 "unverified",List.of("general camera and crossing association","hazard coverage and freshness","application exclusion integration",
-                    "general turn and multi-stop correctness","phone behavior","capacity under concurrency"))));
+                    "general turn and multi-stop correctness","phone behavior","capacity under concurrency")));
+            output.put("native_phase_timings_ms",phaseTimes);
+            System.out.println("VOYAGR_GH11_REGRESSION "+Jackson.newObjectMapper().writeValueAsString(output));
             if(!allPassed) throw new IllegalStateException("Some bounded checks failed or remain unverified; see report");
         } finally { hopper.close(); }
     }

@@ -4,6 +4,8 @@ Selected fixture cases only. No app.run, production imports, persistent cache, l
 fallback, client edge keys, custom models or real navigation authority.
 """
 import copy
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 import hashlib
 import hmac
 import json
@@ -18,7 +20,7 @@ import tempfile
 import threading
 import time
 
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, jsonify, request, has_request_context
 from prototypes.graphhopper11.surface_routing import SurfaceContext, identity as surface_identity
 from prototypes.graphhopper11.surface_policy import SurfaceRefused
 from prototypes.graphhopper11.policy_compiler import compile_policy, normalize_policy, InvalidPolicy, CATEGORIES
@@ -101,8 +103,21 @@ def build_manifest(*, jar, graph, config, registry, source):
 
 
 class LocalJavaBridge:
-    def __init__(self, manifest, *, java="java", timeout=60, output_limit=2*1024*1024, heap_mb=512):
+    def __init__(self, manifest, *, java="java", timeout=60, output_limit=2*1024*1024, heap_mb=512, compiled_runner=None, request_identity_scope=False):
         self.manifest = copy.deepcopy(manifest)
+        self._compiled_runner = compiled_runner
+        self._compiled_identity = None
+        if type(request_identity_scope) is not bool or (request_identity_scope and compiled_runner is None):
+            raise Refused('compiled_country_request_scope_required')
+        if request_identity_scope and os.name != 'posix':
+            raise Refused('request_identity_platform')
+        self._identity_scope = ContextVar('gh11_request_identity', default=None) if request_identity_scope else None
+        if compiled_runner is not None:
+            from prototypes.graphhopper11.compiled_runner import CompiledRunner
+            if type(compiled_runner) is not CompiledRunner:
+                raise Refused('compiled_runner_factory_required')
+            compiled_runner.verify()
+            self._compiled_identity = compiled_runner.identity
         self.java = java
         if not 1 <= timeout <= 120 or not 1024 <= output_limit <= 2*1024*1024:
             raise ValueError("invalid_transport_limits")
@@ -285,8 +300,69 @@ class LocalJavaBridge:
                         self.manifest["policy_version"], self.cases[case_id], self.settings(case_id)])
         return base if selected is None else version([base, normalize_policy(selected)])
 
+    def _request_metadata(self, extra_files=()):
+        from prototypes.graphhopper11 import request_identity
+        paths = self.manifest['paths']
+        files = [paths[name] for name in ('jar', 'config', 'registry', 'source')]
+        files += [RUNNER, COMPILER, Path(__file__), Path(request_identity.__file__)]
+        files += list(extra_files) + list(SETTINGS_SOURCES.values()) + list(BROWSER_ASSETS.values()) + list(VIEWER_FILES.values())
+        trees = [paths['graph']]
+        if self._compiled_runner is not None:
+            trees.append(self._compiled_runner.classes)
+        return request_identity.metadata(files, trees)
+
+    def _request_memory(self):
+        return version([self.manifest, self._compiled_identity, id(self._compiled_runner),
+                        self._compiled_runner.identity if self._compiled_runner is not None else None,
+                        threading.get_ident(), id(request._get_current_object()) if has_request_context() else None])
+
+    @contextmanager
+    def request_scope(self, *, extra_files=(), extra_memory=None, extra_verify=None):
+        variable = self._identity_scope
+        if variable is None:
+            yield
+            return
+        active = variable.get()
+        if active is not None:
+            active.check()
+            yield
+            active.check()
+            return
+        from prototypes.graphhopper11.request_identity import RequestIdentity
+        def full_verify():
+            self._verify_full(check_source=True)
+            if extra_verify is not None:
+                extra_verify()
+        def memory():
+            return version([self._request_memory(), extra_memory() if extra_memory is not None else None])
+        scope = RequestIdentity(full_verify, lambda: self._request_metadata(extra_files), memory)
+        scope.start()
+        token = variable.set(scope)
+        try:
+            yield
+        finally:
+            try:
+                scope.finish()
+            finally:
+                variable.reset(token)
+
     def verify(self, *, check_source=False):
+        variable = getattr(self, '_identity_scope', None)
+        active = variable.get() if variable is not None else None
+        if active is not None:
+            # Bytecode remains independently checked at every normal verify/launch.
+            if self._compiled_runner is not None:
+                self._compiled_runner.verify()
+            active.check()
+            return
+        self._verify_full(check_source=check_source)
+
+    def _verify_full(self, *, check_source=False):
         m = self.manifest
+        if getattr(self, '_compiled_runner', None) is not None:
+            self._compiled_runner.verify()
+            if self._compiled_runner.identity != self._compiled_identity:
+                raise Refused('compiled_runner_context_changed')
         if m.get("schema") != 2 or m.get("engine_sha256") != JAR_SHA256:
             raise Refused("manifest_contract")
         if m.get("settings_hashes") != {name: digest(path) for name, path in SETTINGS_SOURCES.items()}:
@@ -313,6 +389,10 @@ class LocalJavaBridge:
         command = [self.java, f"-Xmx{self.heap_mb}m", "-XX:ActiveProcessorCount=1", "--class-path",
                    self.manifest["paths"]["jar"], str(RUNNER), self.manifest["paths"]["config"],
                    self.manifest["paths"]["graph"], str(fixture)]
+        if getattr(self, '_compiled_runner', None) is not None:
+            command = self._compiled_runner.command(self.java, self.heap_mb,
+                self.manifest['paths']['jar'], self.manifest['paths']['config'],
+                self.manifest['paths']['graph'], fixture)
         output = bytearray()
         process = subprocess.Popen(command, cwd=directory, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
@@ -344,6 +424,8 @@ class LocalJavaBridge:
             if process.poll() is None:
                 process.wait()
             process.stdout.close()
+        if getattr(self, '_compiled_runner', None) is not None:
+            self._compiled_runner.verify()
         rows = [line[len(MARKER):] for line in bytes(output).splitlines() if line.startswith(MARKER)]
         if len(rows) != 1:
             raise Refused("transport_report_missing")
@@ -766,16 +848,18 @@ def app_preview(result):
 
 
 def create_app(manifest, *, password, java="java", timeout=60, heap_mb=512,
-               country_expected=None, isolated_country=False):
+               country_expected=None, isolated_country=False, country_compiled_runner=None, country_request_identity_scope=False, country_batch_routes=False):
     """Factory only: no listener starts here. Separate secret, never a UK credential."""
     if not isinstance(password, str) or len(password) < 32:
         raise ValueError("separate_strong_password_required")
-    country_mode = country_expected is not None or isolated_country is not False
+    country_mode = country_expected is not None or isolated_country is not False or country_compiled_runner is not None or country_request_identity_scope is not False or country_batch_routes is not False
     if country_mode:
         if isolated_country is not True or country_expected is None:
             raise ValueError('explicit_isolated_country_factory_required')
         from prototypes.graphhopper11.country_camera_bridge import RegisteredCountryCameraBridge
-        bridge = RegisteredCountryCameraBridge(manifest, expected=country_expected, isolated=True, java=java)
+        bridge = RegisteredCountryCameraBridge(manifest, expected=country_expected, isolated=True, java=java,
+                                                compiled_runner=country_compiled_runner,
+                                                request_identity_scope=country_request_identity_scope, batch_routes=country_batch_routes)
     else:
         bridge = LocalJavaBridge(manifest, java=java, timeout=timeout, heap_mb=heap_mb)
     app = Flask(__name__)
@@ -945,15 +1029,16 @@ def create_app(manifest, *, password, java="java", timeout=60, heap_mb=512,
     def complete_request():
         body = request.get_json(silent=True)
         try:
-            if request.path.endswith('/app-restore'):
-                result = complete_bridge.restore(body)
-            else:
-                required = {'case_id','graph_version','source_version','policy_version','app_request'}
-                if not isinstance(body,dict) or set(body) != required:
-                    raise Refused('app_request_contract')
-                identities = {key:body[key] for key in ('graph_version','source_version','policy_version')}
-                method = complete_bridge.preflight if request.path.endswith('/app-policy') else complete_bridge.calculate
-                result = method(body['case_id'],body['app_request'],identities)
+            with bridge.request_scope() if country_request_identity_scope else nullcontext():
+                if request.path.endswith('/app-restore'):
+                    result = complete_bridge.restore(body)
+                else:
+                    required = {'case_id','graph_version','source_version','policy_version','app_request'}
+                    if not isinstance(body,dict) or set(body) != required:
+                        raise Refused('app_request_contract')
+                    identities = {key:body[key] for key in ('graph_version','source_version','policy_version')}
+                    method = complete_bridge.preflight if request.path.endswith('/app-policy') else complete_bridge.calculate
+                    result = method(body['case_id'],body['app_request'],identities)
             return jsonify(result)
         except PolicyRefused as error:
             return jsonify(success=False,reason='mandatory_avoidance_unavailable',policy_report=error.report,navigation_allowed=False),422

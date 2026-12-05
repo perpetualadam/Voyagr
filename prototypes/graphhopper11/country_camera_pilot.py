@@ -81,7 +81,7 @@ def match_selected_inventory(snapshot, inventory):
                 unmatched_geometry_way_ids=sorted(mismatched), inventory_sha256=version(inventory))
 
 
-def run_pilot(*, jar, config, graph, source, expected):
+def run_pilot(*, jar, config, graph, source, expected, compiled_runner=None):
     """Read existing files; only ephemeral scratch is writable. No service/import."""
     if not isinstance(expected, dict) or set(expected) != {'source_sha256', 'config_sha256', 'graph_version'}:
         raise surface_policy.SurfaceRefused('pilot_expected_identities')
@@ -105,9 +105,16 @@ def run_pilot(*, jar, config, graph, source, expected):
     with tempfile.TemporaryDirectory(prefix='gh11-country-pilot-') as scratch:
         fixture = Path(scratch) / 'fixture.json'
         fixture.write_text(json.dumps(dict(cases=[], audit_selected_ways=dict(way_ids=selected))))
-        result = bounded_process([java, '-Xmx1024m', '-XX:ActiveProcessorCount=1', '--class-path',
-                                  str(paths['jar']), str(RUNNER), str(paths['config']),
-                                  str(paths['graph']), str(fixture)], scratch, timeout=120)
+        command = [java, '-Xmx1024m', '-XX:ActiveProcessorCount=1', '--class-path',
+                   str(paths['jar']), str(RUNNER), str(paths['config']), str(paths['graph']), str(fixture)]
+        if compiled_runner is not None:
+            from prototypes.graphhopper11.compiled_runner import CompiledRunner
+            if type(compiled_runner) is not CompiledRunner:
+                raise surface_policy.SurfaceRefused('compiled_runner_factory_required')
+            command = compiled_runner.command(java, 1024, paths['jar'], paths['config'], paths['graph'], fixture)
+        result = bounded_process(command, scratch, timeout=120)
+        if compiled_runner is not None:
+            compiled_runner.verify()
     if result['returncode'] != 0 or result['reason'] is not None:
         raise surface_policy.SurfaceRefused('pilot_native_failed_or_budget_exhausted')
     lines = [line[len('VOYAGR_GH11_REGRESSION '):] for line in result['output'].decode().splitlines()
