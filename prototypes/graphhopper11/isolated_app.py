@@ -51,8 +51,7 @@ BROWSER_ASSETS = {
 }
 
 
-class Refused(ValueError):
-    pass
+from prototypes.graphhopper11.refusal import Refused
 
 
 class PolicyRefused(Refused):
