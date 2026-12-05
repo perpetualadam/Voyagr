@@ -201,3 +201,34 @@ The first experiment is explicit reuse of verified compiled runner bytecode, wit
 fresh JVMs, scans, identity checks and validators retained. It is not yet enabled
 on the running viewer or measured on the retained country graph. See
 [performance work](COUNTRY_CAMERA_PERFORMANCE.md).
+
+## Retained-country compiled-runner comparison — 5 December 2026
+
+Owner command pinned `522a92b10f64c41e36137edd150d658259571ddb`; retained report:
+`/opt/voyagr-gh11-compiled-profile-6eev6k78/profile.json`. The terminal summary
+reported `PASS_SOURCE_COMPILED_COMPARISON` and equivalent selected routes. This is
+transcribed owner evidence without independent retrieval or a whole-report checksum.
+
+| Metric | Source | Compiled |
+| --- | ---: | ---: |
+| Manifest/factory startup (seconds) | 17.888796 | 8.608099 |
+| Policy (seconds) | 3.871363 | 3.979467 |
+| Route (seconds) | 36.413021 | 20.405603 |
+| Policy plus route (seconds) | 40.284384 | 24.385070 |
+| Exclusive Java batches (seconds) | 17.845965 | 6.406232 |
+| Exclusive native identity checks (seconds) | 11.245788 | 11.941993 |
+| Exclusive selected-way scan (seconds) | 11.175912 | 6.018907 |
+
+Compilation took 6.176722s and complete artifact preparation 6.278046s, separately
+from the compiled factory/request times. Observed request saving was 15.899314s
+(about 39%). Each mode ran two fresh route batches, one selected-way scan and two
+independent validations, returning one 0.310148 km candidate with zero forbidden
+traversals. Navigation stayed disabled; production migration remained NO_GO.
+The source-first/compiled-second order and uncontrolled host/cache effects were
+explicitly reported. This is one selected observation, not representative latency,
+capacity or a guaranteed improvement, and it did not change the running viewer.
+
+Repeated identity checking became the largest compiled-mode hotspot at 11.941993s.
+The next explicit experiment is request-local duplicate hashing reduction, retaining
+full before/after hashes and drift checks. No country result for that experiment
+has been observed yet; see the performance protocol.

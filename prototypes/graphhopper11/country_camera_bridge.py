@@ -31,7 +31,7 @@ class RegisteredCountryCameraBridge:
     not its small-source import mechanism. Camera association is separately tied
     to a fresh selected-way scan. All successful results remain non-navigable.
     """
-    def __init__(self, manifest, *, expected, isolated=False, java='java', compiled_runner=None):
+    def __init__(self, manifest, *, expected, isolated=False, java='java', compiled_runner=None, request_identity_scope=False):
         if isolated is not True:
             raise Refused('country_isolated_factory_required')
         expected_fields = {'source_sha256', 'config_sha256', 'graph_version'}
@@ -91,7 +91,8 @@ class RegisteredCountryCameraBridge:
                     any(not isinstance(name, str) for name in case['blocked_associations']) or
                     sorted(case['blocked_associations']) != sorted(relation_map)):
                 raise Refused('country_case_registry')
-        self._native = LocalJavaBridge(manifest, java=java, timeout=120, heap_mb=1024, compiled_runner=compiled_runner)
+        self._native = LocalJavaBridge(manifest, java=java, timeout=120, heap_mb=1024, compiled_runner=compiled_runner,
+                                       request_identity_scope=request_identity_scope)
         self._relations = copy.deepcopy(relation_map)
         self._registry = copy.deepcopy(registry)
         self.cases = copy.deepcopy(self._native.cases)
@@ -103,6 +104,11 @@ class RegisteredCountryCameraBridge:
             manifest['policy_version'], self._runtime, self.expected, self._relations])
         if compiled_runner is not None:
             self.manifest['policy_version'] = version([self.manifest['policy_version'], compiled_runner.identity])
+        if request_identity_scope:
+            from prototypes.graphhopper11 import request_identity
+            self._runtime[str(Path(request_identity.__file__))] = digest(request_identity.__file__)
+            self.manifest['policy_version'] = version([self.manifest['policy_version'],
+                'request_scoped_identity', digest(request_identity.__file__)])
         self._manifest_identity = version(self.manifest)
         self._expected_identity = version(self.expected)
         self._lock = threading.Lock()
@@ -129,8 +135,20 @@ class RegisteredCountryCameraBridge:
                 raise Refused('country_selected_camera_unverified')
         return report
 
+    def request_scope(self):
+        return self._native.request_scope(extra_files=tuple(self._runtime),
+            extra_memory=self._context_identity, extra_verify=self._verify_context)
+
+    def _context_identity(self):
+        return version([self.manifest, self.expected, self.cases, self._registry,
+                        self._relations, self._proof, self._runtime,
+                        self._native.registry, self._native.cases])
+
     def verify(self, *, check_source=False):
         self._native.verify(check_source=True)
+        self._verify_context()
+
+    def _verify_context(self):
         if (version(self.manifest) != self._manifest_identity or
                 version(self.expected) != self._expected_identity or
                 version(self.cases) != self._case_identity or

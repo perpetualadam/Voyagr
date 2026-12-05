@@ -857,3 +857,17 @@ are experiment results, not a retained-country or production speedup. The next
 owner run compares both modes on the same UK inputs and reports compilation/setup
 separately. Default viewer behavior and running services remain unchanged; the
 performance/capacity milestone and production migration gates remain open.
+
+## Compiled UK comparison and request-local identity experiment — 5 December 2026
+
+The owner comparison observed equivalent 0.310148 km selected routes, with policy
+plus route reducing from 40.284384s source launch to 24.385070s compiled launch.
+Compilation/setup was reported separately and both modes retained fresh-work and
+validation counts. This is a single source-first comparison with cache/load bias,
+not a performance/capacity gate pass or an update of the running viewer.
+
+The next experiment targets the remaining 11.941993s identity-check hotspot with
+request-local full boundary hashes and intermediate metadata/memory drift checks.
+It is explicitly opt-in, requires read-only mounts in the owner CLI and preserves
+fresh camera scans and route validators. See the performance protocol. Its country
+result is still pending; no new milestone or production migration is introduced.

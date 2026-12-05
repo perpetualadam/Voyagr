@@ -116,3 +116,57 @@ negative or zero time savings can still be an equivalent comparison. No speedup 
 asserted by tests. This experiment is not an automatic server update or an accepted
 country-scale improvement. Identity-check and scan optimizations remain separate,
 evidence-dependent work after this comparison.
+
+## Request-local identity-check experiment
+
+The owner comparison returned equivalent selected routes in 40.284384s for source
+launch and 24.385070s for compiled launch, with 6.278046s compiled preparation
+separately. The remaining largest hotspot was repeated identity checking at
+11.941993s. See the owner evidence for full timings and limits.
+
+`--compare-request-identity` compares compiled strict hashing with compiled
+request-scoped hashing, using the same private compiled artifact and fresh apps.
+It is mutually exclusive with `--compare-compiled-runner`. The CLI requires
+read-only mounts for input files, every graph entry and relevant runtime-code
+files; it refuses writable inputs before profiling. The published Docker command
+also disables networking, drops capabilities and leaves only ephemeral scratch
+writable. Direct trusted factory callers must supply the same read-only-input
+contract; mutable synthetic fixtures exist to inject and test failures.
+
+The factory requires an explicit boolean `country_request_identity_scope=True`,
+the explicit isolated-country inputs and a verified compiled runner. It is off by
+default, unavailable through HTTP/header/environment settings, POSIX-only, and
+bound into the country policy identity. The scope is owned by the current thread
+and Flask request, held in a per-bridge ContextVar, and reset on success or failure.
+A copied context cannot borrow it from another thread/request. There is no reuse
+between the policy and route HTTP requests, between clients or across later calls.
+
+Each complete POST fully hashes/validates inputs before work and again before a
+response can be serialized. Nested verifications check the same paths, graph tree
+entries, inode/device, mode, size, mtime, ctime and link count plus mutable manifest
+and transport ownership. Symlinks/special files and over-budget inventories refuse.
+Atime is excluded because reads may update it. Metadata includes ctime and directory
+entries to detect byte/mtime restoration and transient additions. Compiled bytecode
+continues to receive its separate normal hash checks. In-memory country/policy
+checks, scans, baseline/excluded JVM calls and independent route validators remain.
+The final full check is attempted even on error or a prior metadata-drift refusal;
+results are returned only after the scope exits successfully.
+
+Metadata is not a content proof or a cryptographic mutation journal. Full hashes
+remain authoritative at the boundaries, and this experiment is not accepted for
+mutable production input sets or as a guarantee against a privileged host that can
+forge its filesystem observations. It does not remove the scan's own before/after
+identity checks. The diagnostic reports native full-hash and metadata-check counts
+separately; a successful scoped policy-plus-route pair requires exactly four full
+native checks (two for each POST), still with two fresh route batches, one fresh
+selected-way scan and two independent validations. Inventory GET and final profile
+revalidation remain outside those request counts and still verify fully.
+
+The comparison checks the same selected request, graph/source/config/registry,
+traces, geometry, waypoints, instructions, metrics and exclusions. Source order,
+cache/load bias and single repetitions are disclosed as before; no speedup is
+asserted by tests. The local tests include mutation at response boundaries and
+changed-then-restored content: no successful route response escapes. Native
+fixtures test real JVMs/validators with writable fault-injection files; the CLI's
+actual read-only guard is checked separately. Retained-country latency for this
+mode remains pending the owner comparison. No running service is updated.

@@ -4,6 +4,7 @@ import base64
 from contextlib import contextmanager, ExitStack
 import json
 import math
+import os
 from pathlib import Path
 import secrets
 import time
@@ -103,6 +104,8 @@ def profile_app(app, *, password, case_id):
             (bridge, 'binding', 'country_binding', False),
             (bridge, '_scan', 'selected_way_scan', False),
             (bridge._native, 'verify', 'native_identity_revalidation', False),
+            (bridge._native, '_verify_full', 'full_identity_revalidation', False),
+            (bridge._native, '_request_metadata', 'request_metadata_check', False),
             (bridge._native, 'validate', 'independent_result_validation', False),
             (bridge._native, '_execute', 'java_route_batch', True),
         ):
@@ -126,7 +129,15 @@ def profile_app(app, *, password, case_id):
               for name in ('java_route_batch', 'selected_way_scan', 'independent_result_validation')}
     if counts != dict(java_route_batch=2, selected_way_scan=1, independent_result_validation=2):
         raise Refused('profile_fresh_execution_counts')
+    identity_counts = {name: sum(row['calls'] for row in rows if row['operation'] == name
+                       and row['phase'] in ('policy', 'route'))
+                       for name in ('full_identity_revalidation', 'request_metadata_check')}
+    scoped = bridge._native._identity_scope is not None
+    if scoped and (identity_counts['full_identity_revalidation'] != 4 or
+                   identity_counts['request_metadata_check'] == 0 or bridge._native._identity_scope.get() is not None):
+        raise Refused('request_identity_boundary_counts')
     return dict(status='PASS_SELECTED_COUNTRY_PROFILE', phases_s=phases,
+                identity_verification_counts=identity_counts, request_identity_scope=scoped,
                 policy_and_route_s=round(phases['policy'] + phases['route'], 6),
                 timings=rows, counts=counts, native_reported_timings=recorder.native_reports,
                 case_id=case_id, request_sha256=version(body['app_request']),
@@ -177,37 +188,69 @@ def main():
         parser.add_argument('--' + name, required=True, type=Path)
     for name in ('source-sha256', 'config-sha256', 'graph-version', 'case-id'):
         parser.add_argument('--' + name, required=True)
-    parser.add_argument('--compare-compiled-runner', action='store_true',
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--compare-compiled-runner', action='store_true',
                         help='Compare fresh source and compiled launches; diagnostic only')
+    modes.add_argument('--compare-request-identity', action='store_true',
+                        help='Compare compiled strict hashing with request-scoped hashing; diagnostic only')
     args = parser.parse_args()
     stage = 'manifest'
     try:
+        if args.compare_request_identity:
+            stage = 'readonly_inputs'
+            from prototypes.graphhopper11.request_identity import metadata
+            from prototypes.graphhopper11.isolated_app import RUNNER, COMPILER, SETTINGS_SOURCES, BROWSER_ASSETS, VIEWER_FILES
+            files = [getattr(args, name) for name in ('jar', 'config', 'source', 'registry')]
+            files += [RUNNER, COMPILER, Path(__file__), Path(__file__).with_name('request_identity.py'),
+                      Path(__file__).with_name('isolated_app.py'), Path(__file__).with_name('country_camera_bridge.py'),
+                      Path(__file__).with_name('country_camera_pilot.py'), Path(__file__).with_name('compiled_runner.py')]
+            files += list(SETTINGS_SOURCES.values()) + list(BROWSER_ASSETS.values()) + list(VIEWER_FILES.values())
+            watched = metadata(files, [args.graph])
+            if any(not (os.statvfs(path).f_flag & os.ST_RDONLY) for path in watched):
+                raise Refused('request_identity_readonly_inputs_required')
         expected = dict(source_sha256=args.source_sha256, config_sha256=args.config_sha256,
                         graph_version=args.graph_version)
-        def run(compiled_runner=None):
+        def run(compiled_runner=None, request_identity_scope=False):
             password = secrets.token_hex(32)
             before = time.perf_counter()
             manifest = build_manifest(**{name: getattr(args, name) for name in ('jar', 'graph', 'config', 'source', 'registry')})
             app = create_app(manifest, password=password, country_expected=expected,
-                             isolated_country=True, country_compiled_runner=compiled_runner)
+                             isolated_country=True, country_compiled_runner=compiled_runner,
+                             country_request_identity_scope=request_identity_scope)
             startup_s = time.perf_counter() - before
             result = profile_app(app, password=password, case_id=args.case_id)
             result.update(manifest_and_factory_startup_s=round(startup_s, 6),
-                          launch_mode='compiled' if compiled_runner else 'source',
+                          launch_mode='compiled_request_identity' if request_identity_scope else 'compiled' if compiled_runner else 'source',
                           profiler_sha256=digest(__file__), config_sha256=manifest['hashes']['config'],
                           registry_sha256=manifest['hashes']['registry'])
             return result
-        stage = 'source_profile'
-        report = run()
-        if args.compare_compiled_runner:
+        if args.compare_request_identity:
             from prototypes.graphhopper11.compiled_runner import CompiledRunner
             stage = 'compilation'
             with CompiledRunner(args.jar) as runner:
-                stage = 'compiled_profile'
-                compiled = run(runner)
-                compiled['compiled_runner_identity'] = runner.identity
+                stage = 'compiled_strict_profile'
+                strict = run(runner)
+                stage = 'request_identity_profile'
+                scoped = run(runner, request_identity_scope=True)
                 stage = 'comparison'
-                report = compare_profiles(report, compiled, runner.compilation_s, runner.preparation_s)
+                report = compare_profiles(strict, scoped, runner.compilation_s, runner.preparation_s)
+                report['status'] = 'PASS_REQUEST_IDENTITY_COMPARISON'
+                report['read_only_input_mounts_verified'] = True
+                report['compiled_strict'] = report.pop('source_launch')
+                report['compiled_request_identity'] = report.pop('compiled_launch')
+                report['run_order'] = ['compiled_strict', 'compiled_request_identity']
+        else:
+            stage = 'source_profile'
+            report = run()
+            if args.compare_compiled_runner:
+                from prototypes.graphhopper11.compiled_runner import CompiledRunner
+                stage = 'compilation'
+                with CompiledRunner(args.jar) as runner:
+                    stage = 'compiled_profile'
+                    compiled = run(runner)
+                    compiled['compiled_runner_identity'] = runner.identity
+                    stage = 'comparison'
+                    report = compare_profiles(report, compiled, runner.compilation_s, runner.preparation_s)
     except Exception as error:
         print(json.dumps(dict(status='REFUSED', stage=stage, error_type=type(error).__name__,
                               reason='country_profile_failed', navigation_allowed=False,
