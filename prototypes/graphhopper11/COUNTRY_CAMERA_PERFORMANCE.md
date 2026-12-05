@@ -65,7 +65,54 @@ Accounting tests cover nested inclusive/exclusive time, original arguments/resul
 identity, method restoration on success/failure and safe CLI refusal output. Native
 tests run the real registered handler on small synthetic graphs in both source
 orders and assert the fresh-work counts and original methods afterward. They do
-not establish retained-country performance. Country profiling remains pending until
-the owner runs the pinned one-shot command; no VPS service is changed by this PR.
+not establish retained-country performance. The first owner country profile is now transcribed in the owner evidence; the
+compiled comparison below remains pending on that graph. No VPS service is changed
+by this PR.
 Coverage/freshness/import lineage remain UNVERIFIED, navigation/automatic selection
 remain false and production migration remains NO_GO.
+
+
+## Verified compiled-runner experiment
+
+The owner's first profile measured 39.163766s policy-plus-route time, dominated by
+16.041088s in Java batches, 11.994532s in identity checks and 11.110804s in the
+selected-way scan. Engine-reported queries totalled about 81ms and graph loads
+about 1.227s. This identifies Java launch overhead as the first experiment without
+claiming which unmeasured part is compilation.
+
+`--compare-compiled-runner` runs the normal source-launch profile, then creates a
+`CompiledRunner` in a process-private temporary directory and runs an equivalent
+profile. Compilation uses the runtime's `jdk.compiler` module (no external javac
+installation), `-proc:none`, a 512MiB compiler heap, one active processor, a 120s
+budget and Java 17 source/bytecode targets. Native regression uses Java 17 in CI;
+local Java 21 measurements are not VPS Java 17 results. Compilation time is reported
+separately from factory and request time. Full compiled-artifact preparation time
+(including compilation and identity checks) is also reported, so cold setup cost
+is not hidden by the warm request comparison.
+
+The class inventory is sealed to exact filenames, sizes and SHA256 values, with
+Java 17 headers, count/byte budgets, private parent directory and read-only class
+files. Every launch checks the source/JAR/runtime executable/helper identity and
+class inventory; every completed native process rechecks the bytecode. Missing,
+changed, extra or symlinked classes refuse without source fallback. Context exit
+removes the temporary compiled artifacts, including on failures. These hashes bind
+the locally compiled artifacts; they are not a claim of reproducible builds across
+JDK versions or a signed compiler/toolchain attestation.
+
+The normal factory remains source-launch by default. Compiled reuse requires an
+explicit trusted `country_compiled_runner` object together with the already-required
+isolated country inputs. No HTTP request, header or environment flag enables it.
+Compiled identity enters that country's policy binding. Default app transport,
+private evidence-cache behavior, graph/source revalidation and mandatory exclusions
+are unchanged. Each mode still executes two fresh route JVMs and one fresh scan;
+no loaded graph or route evidence is reused.
+
+Comparison success requires identical selected directed traces, geometry, waypoint
+indices, instructions, distances and durations, matching graph/source identities,
+zero forbidden traversals and matching fresh-work counts. Different policy bindings
+are expected because the compiled artifact is explicitly bound. The source run is
+first and there is one repetition per mode, so cache/order/host-load bias is disclosed;
+negative or zero time savings can still be an equivalent comparison. No speedup is
+asserted by tests. This experiment is not an automatic server update or an accepted
+country-scale improvement. Identity-check and scan optimizations remain separate,
+evidence-dependent work after this comparison.

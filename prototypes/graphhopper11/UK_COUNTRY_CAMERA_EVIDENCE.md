@@ -165,3 +165,39 @@ Next work is performance profiling. The earlier 36.664s policy-plus-route sample
 is too slow to accept as routine interactive performance. No phase cost or first
 optimization is established until measured on the retained country graph; the
 90s browser budget is a bounded usability correction, not an engine speedup.
+
+
+## First retained-country performance profile — 5 December 2026
+
+The owner ran profiler commit `24d65a07eb377eb84a3e80cdfaa3914961e93495` in a separate
+network-disabled, read-only-input container with 1 CPU and 2 GiB memory. The retained
+report is `/opt/voyagr-gh11-country-profile-k8OpNnwu/profile.json`. The terminal
+summary reported `PASS_SELECTED_COUNTRY_PROFILE`; no whole-report checksum was
+provided, and this is a transcription rather than independent retrieval.
+
+| Measured phase | Seconds |
+| --- | ---: |
+| Manifest/factory startup (separate) | 14.974863 |
+| Case inventory | 0.885047 |
+| Versions | 0.000748 |
+| Policy | 3.974648 |
+| Route | 35.189118 |
+| Policy plus route | 39.163766 |
+
+Exclusive policy-plus-route hotspots: Java route batches 16.041088s, native identity
+revalidation 11.994532s and selected-way scan 11.110804s. Other exclusive work was
+small. The native reports showed graph loads of 623.108551ms and 604.063725ms, with
+case queries of 73.209402ms and 7.742912ms. Native query times alone therefore do
+not explain request wall time. The profile does not independently split Java
+compilation from process startup or all costs inside the selected-way scan.
+
+Two fresh route batches, one selected-way scan and two independent validations
+completed. One 0.310148 km candidate had zero forbidden traversals. Navigation
+remained disabled and production migration NO_GO. This single observation is not
+representative latency/capacity, and the difference from the earlier 36.664s sample
+is not by itself a regression or speedup proof.
+
+The first experiment is explicit reuse of verified compiled runner bytecode, with
+fresh JVMs, scans, identity checks and validators retained. It is not yet enabled
+on the running viewer or measured on the retained country graph. See
+[performance work](COUNTRY_CAMERA_PERFORMANCE.md).

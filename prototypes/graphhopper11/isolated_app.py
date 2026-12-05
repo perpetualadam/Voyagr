@@ -101,8 +101,16 @@ def build_manifest(*, jar, graph, config, registry, source):
 
 
 class LocalJavaBridge:
-    def __init__(self, manifest, *, java="java", timeout=60, output_limit=2*1024*1024, heap_mb=512):
+    def __init__(self, manifest, *, java="java", timeout=60, output_limit=2*1024*1024, heap_mb=512, compiled_runner=None):
         self.manifest = copy.deepcopy(manifest)
+        self._compiled_runner = compiled_runner
+        self._compiled_identity = None
+        if compiled_runner is not None:
+            from prototypes.graphhopper11.compiled_runner import CompiledRunner
+            if type(compiled_runner) is not CompiledRunner:
+                raise Refused('compiled_runner_factory_required')
+            compiled_runner.verify()
+            self._compiled_identity = compiled_runner.identity
         self.java = java
         if not 1 <= timeout <= 120 or not 1024 <= output_limit <= 2*1024*1024:
             raise ValueError("invalid_transport_limits")
@@ -287,6 +295,10 @@ class LocalJavaBridge:
 
     def verify(self, *, check_source=False):
         m = self.manifest
+        if getattr(self, '_compiled_runner', None) is not None:
+            self._compiled_runner.verify()
+            if self._compiled_runner.identity != self._compiled_identity:
+                raise Refused('compiled_runner_context_changed')
         if m.get("schema") != 2 or m.get("engine_sha256") != JAR_SHA256:
             raise Refused("manifest_contract")
         if m.get("settings_hashes") != {name: digest(path) for name, path in SETTINGS_SOURCES.items()}:
@@ -313,6 +325,10 @@ class LocalJavaBridge:
         command = [self.java, f"-Xmx{self.heap_mb}m", "-XX:ActiveProcessorCount=1", "--class-path",
                    self.manifest["paths"]["jar"], str(RUNNER), self.manifest["paths"]["config"],
                    self.manifest["paths"]["graph"], str(fixture)]
+        if getattr(self, '_compiled_runner', None) is not None:
+            command = self._compiled_runner.command(self.java, self.heap_mb,
+                self.manifest['paths']['jar'], self.manifest['paths']['config'],
+                self.manifest['paths']['graph'], fixture)
         output = bytearray()
         process = subprocess.Popen(command, cwd=directory, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
@@ -344,6 +360,8 @@ class LocalJavaBridge:
             if process.poll() is None:
                 process.wait()
             process.stdout.close()
+        if getattr(self, '_compiled_runner', None) is not None:
+            self._compiled_runner.verify()
         rows = [line[len(MARKER):] for line in bytes(output).splitlines() if line.startswith(MARKER)]
         if len(rows) != 1:
             raise Refused("transport_report_missing")
@@ -766,16 +784,17 @@ def app_preview(result):
 
 
 def create_app(manifest, *, password, java="java", timeout=60, heap_mb=512,
-               country_expected=None, isolated_country=False):
+               country_expected=None, isolated_country=False, country_compiled_runner=None):
     """Factory only: no listener starts here. Separate secret, never a UK credential."""
     if not isinstance(password, str) or len(password) < 32:
         raise ValueError("separate_strong_password_required")
-    country_mode = country_expected is not None or isolated_country is not False
+    country_mode = country_expected is not None or isolated_country is not False or country_compiled_runner is not None
     if country_mode:
         if isolated_country is not True or country_expected is None:
             raise ValueError('explicit_isolated_country_factory_required')
         from prototypes.graphhopper11.country_camera_bridge import RegisteredCountryCameraBridge
-        bridge = RegisteredCountryCameraBridge(manifest, expected=country_expected, isolated=True, java=java)
+        bridge = RegisteredCountryCameraBridge(manifest, expected=country_expected, isolated=True, java=java,
+                                                compiled_runner=country_compiled_runner)
     else:
         bridge = LocalJavaBridge(manifest, java=java, timeout=timeout, heap_mb=heap_mb)
     app = Flask(__name__)

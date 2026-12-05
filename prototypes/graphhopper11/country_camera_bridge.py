@@ -31,7 +31,7 @@ class RegisteredCountryCameraBridge:
     not its small-source import mechanism. Camera association is separately tied
     to a fresh selected-way scan. All successful results remain non-navigable.
     """
-    def __init__(self, manifest, *, expected, isolated=False, java='java'):
+    def __init__(self, manifest, *, expected, isolated=False, java='java', compiled_runner=None):
         if isolated is not True:
             raise Refused('country_isolated_factory_required')
         expected_fields = {'source_sha256', 'config_sha256', 'graph_version'}
@@ -91,7 +91,7 @@ class RegisteredCountryCameraBridge:
                     any(not isinstance(name, str) for name in case['blocked_associations']) or
                     sorted(case['blocked_associations']) != sorted(relation_map)):
                 raise Refused('country_case_registry')
-        self._native = LocalJavaBridge(manifest, java=java, timeout=120, heap_mb=1024)
+        self._native = LocalJavaBridge(manifest, java=java, timeout=120, heap_mb=1024, compiled_runner=compiled_runner)
         self._relations = copy.deepcopy(relation_map)
         self._registry = copy.deepcopy(registry)
         self.cases = copy.deepcopy(self._native.cases)
@@ -101,6 +101,8 @@ class RegisteredCountryCameraBridge:
         self.manifest = copy.deepcopy(manifest)
         self.manifest['policy_version'] = version([
             manifest['policy_version'], self._runtime, self.expected, self._relations])
+        if compiled_runner is not None:
+            self.manifest['policy_version'] = version([self.manifest['policy_version'], compiled_runner.identity])
         self._manifest_identity = version(self.manifest)
         self._expected_identity = version(self.expected)
         self._lock = threading.Lock()
@@ -110,9 +112,12 @@ class RegisteredCountryCameraBridge:
 
     def _scan(self):
         paths = self._native.manifest['paths']
+        options = {}
+        if self._native._compiled_runner is not None:
+            options['compiled_runner'] = self._native._compiled_runner
         report = country_camera_pilot.run_pilot(
             jar=paths['jar'], config=paths['config'], graph=paths['graph'],
-            source=paths['source'], expected=self.expected)
+            source=paths['source'], expected=self.expected, **options)
         by_id = {row.get('osm_relation_id'): row for row in report['observations']
                  if row.get('osm_relation_id') is not None}
         for association in self._registry['associations']:

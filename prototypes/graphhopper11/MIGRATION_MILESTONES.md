@@ -841,3 +841,19 @@ identity checks, selected-way scanning, Java batches and independent validation.
 It keeps the original fresh-work checks and claims no country-scale speedup from
 synthetic tests. The owner timing remains 36.664s until a new measurement proves
 otherwise. Production migration remains NO_GO.
+
+## First performance experiment: verified compiled runner — 5 December 2026
+
+The owner's retained-country profile measured 39.163766s policy-plus-route time,
+with 16.041088s in Java batches, 11.994532s in repeated identity verification and
+11.110804s in the selected-way scan. Engine query time alone was about 81ms.
+The [compiled-runner experiment](COUNTRY_CAMERA_PERFORMANCE.md#verified-compiled-runner-experiment)
+compares normal source launches with process-private verified bytecode reuse.
+Fresh route JVMs, camera scans, identity checks and independent validations remain.
+
+Local synthetic comparisons returned equivalent routes with reduced request wall
+time, and negative tests refused bytecode/source changes without fallback. These
+are experiment results, not a retained-country or production speedup. The next
+owner run compares both modes on the same UK inputs and reports compilation/setup
+separately. Default viewer behavior and running services remain unchanged; the
+performance/capacity milestone and production migration gates remain open.

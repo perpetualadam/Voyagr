@@ -9,7 +9,7 @@ import secrets
 import time
 
 from prototypes.graphhopper11.country_camera_bridge import RegisteredCountryCameraBridge
-from prototypes.graphhopper11.isolated_app import build_manifest, create_app, digest, Refused
+from prototypes.graphhopper11.isolated_app import build_manifest, create_app, digest, version, Refused
 
 
 class Timings:
@@ -129,10 +129,16 @@ def profile_app(app, *, password, case_id):
     return dict(status='PASS_SELECTED_COUNTRY_PROFILE', phases_s=phases,
                 policy_and_route_s=round(phases['policy'] + phases['route'], 6),
                 timings=rows, counts=counts, native_reported_timings=recorder.native_reports,
+                case_id=case_id, request_sha256=version(body['app_request']),
                 candidate_count=len(result['candidates']),
+                comparable_route_sha256=version([{key: row.get(key) for key in (
+                    'directed_edge_keys', 'geometry', 'waypoint_indices', 'instruction_details',
+                    'distance_km', 'duration_minutes')} for row in result['candidates']]),
                 distances_km=[row['distance_km'] for row in result['candidates']],
                 forbidden_traversals=0, graph_version=versions['graph_version'],
                 source_version=versions['source_version'], policy_version=versions['policy_version'],
+                config_sha256=bridge._native.manifest['hashes']['config'],
+                registry_sha256=bridge._native.manifest['hashes']['registry'],
                 scope='one_fresh_in_process_request_no_listener_no_cache',
                 nested_inclusive_times_are_not_additive=True,
                 startup_excluded_from_request_counts=True, inputs_revalidated=True,
@@ -141,28 +147,69 @@ def profile_app(app, *, password, case_id):
                 automatic_selection_allowed=False, production_migration='NO_GO')
 
 
+def compare_profiles(source, compiled, compilation_s, preparation_s=None):
+    """Matching traces/geometry/instructions/metrics, never a guaranteed speedup."""
+    required_counts = dict(java_route_batch=2, selected_way_scan=1, independent_result_validation=2)
+    if (any(report.get('counts') != required_counts or report.get('status') != 'PASS_SELECTED_COUNTRY_PROFILE' or
+            report.get('navigation_allowed') is not False or report.get('production_migration') != 'NO_GO'
+            for report in (source, compiled)) or
+            source['comparable_route_sha256'] != compiled['comparable_route_sha256'] or
+            source['graph_version'] != compiled['graph_version'] or
+            source['source_version'] != compiled['source_version'] or
+            any(source[key] != compiled[key] for key in ('case_id', 'request_sha256', 'config_sha256', 'registry_sha256')) or
+            source['counts'] != compiled['counts'] or
+            source['forbidden_traversals'] != 0 or compiled['forbidden_traversals'] != 0):
+        raise Refused('compiled_profile_equivalence_refused')
+    return dict(status='PASS_SOURCE_COMPILED_COMPARISON', source_launch=source,
+                compiled_launch=compiled, compilation_s=round(compilation_s, 6),
+                compiled_preparation_s=round(preparation_s, 6) if preparation_s is not None else None,
+                equivalent_selected_routes=True,
+                observed_request_delta_s=round(source['policy_and_route_s'] - compiled['policy_and_route_s'], 6),
+                run_order=['source', 'compiled'], repetitions_per_mode=1,
+                order_cache_and_host_load_bias_not_controlled=True,
+                representative_latency_or_capacity_proven=False,
+                navigation_allowed=False, automatic_selection_allowed=False, production_migration='NO_GO')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('jar', 'graph', 'config', 'source', 'registry'):
         parser.add_argument('--' + name, required=True, type=Path)
     for name in ('source-sha256', 'config-sha256', 'graph-version', 'case-id'):
         parser.add_argument('--' + name, required=True)
+    parser.add_argument('--compare-compiled-runner', action='store_true',
+                        help='Compare fresh source and compiled launches; diagnostic only')
     args = parser.parse_args()
+    stage = 'manifest'
     try:
-        started = time.perf_counter()
-        manifest = build_manifest(**{name: getattr(args, name) for name in ('jar', 'graph', 'config', 'source', 'registry')})
-        password = secrets.token_hex(32)
-        app = create_app(manifest, password=password, country_expected=dict(
-            source_sha256=args.source_sha256, config_sha256=args.config_sha256,
-            graph_version=args.graph_version), isolated_country=True)
-        startup_s = time.perf_counter() - started
-        report = profile_app(app, password=password, case_id=args.case_id)
-        report['manifest_and_factory_startup_s'] = round(startup_s, 6)
-        report['profiler_sha256'] = digest(__file__)
-        report['config_sha256'] = manifest['hashes']['config']
-        report['registry_sha256'] = manifest['hashes']['registry']
+        expected = dict(source_sha256=args.source_sha256, config_sha256=args.config_sha256,
+                        graph_version=args.graph_version)
+        def run(compiled_runner=None):
+            password = secrets.token_hex(32)
+            before = time.perf_counter()
+            manifest = build_manifest(**{name: getattr(args, name) for name in ('jar', 'graph', 'config', 'source', 'registry')})
+            app = create_app(manifest, password=password, country_expected=expected,
+                             isolated_country=True, country_compiled_runner=compiled_runner)
+            startup_s = time.perf_counter() - before
+            result = profile_app(app, password=password, case_id=args.case_id)
+            result.update(manifest_and_factory_startup_s=round(startup_s, 6),
+                          launch_mode='compiled' if compiled_runner else 'source',
+                          profiler_sha256=digest(__file__), config_sha256=manifest['hashes']['config'],
+                          registry_sha256=manifest['hashes']['registry'])
+            return result
+        stage = 'source_profile'
+        report = run()
+        if args.compare_compiled_runner:
+            from prototypes.graphhopper11.compiled_runner import CompiledRunner
+            stage = 'compilation'
+            with CompiledRunner(args.jar) as runner:
+                stage = 'compiled_profile'
+                compiled = run(runner)
+                compiled['compiled_runner_identity'] = runner.identity
+                stage = 'comparison'
+                report = compare_profiles(report, compiled, runner.compilation_s, runner.preparation_s)
     except Exception as error:
-        print(json.dumps(dict(status='REFUSED', error_type=type(error).__name__,
+        print(json.dumps(dict(status='REFUSED', stage=stage, error_type=type(error).__name__,
                               reason='country_profile_failed', navigation_allowed=False,
                               production_migration='NO_GO')))
         return 1

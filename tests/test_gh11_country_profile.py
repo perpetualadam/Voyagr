@@ -1,4 +1,5 @@
 """Profiling preserves real calls, nested accounting and country validation gates."""
+import copy
 import json
 import math
 import subprocess
@@ -7,7 +8,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from prototypes.graphhopper11.country_camera_profile import Timings, profile_app
+from prototypes.graphhopper11.country_camera_profile import Timings, compare_profiles, profile_app
+from prototypes.graphhopper11.isolated_app import Refused
 from test_gh11_country_browser import country_app, country, native_camera, PASSWORD  # noqa: F401
 
 
@@ -103,3 +105,28 @@ def test_real_country_request_profiles_fresh_work_and_restores_all_methods(count
     assert report['navigation_allowed'] is False and report['production_migration'] == 'NO_GO'
     assert vars(bridge) == before_country and vars(bridge._native) == before_native
     bridge.verify(check_source=True)
+
+
+@pytest.mark.parametrize('damage', ['comparable_route_sha256','graph_version','source_version','request_sha256','config_sha256','registry_sha256','case_id','counts','forbidden_traversals','navigation_allowed','status'])
+def test_comparison_refuses_changed_evidence_or_permissions(damage):
+    source = dict(status='PASS_SELECTED_COUNTRY_PROFILE', comparable_route_sha256='a'*64,
+                  graph_version='b'*64, source_version='c'*64, request_sha256='d'*64,
+                  config_sha256='e'*64, registry_sha256='f'*64, case_id='selected', counts=dict(java_route_batch=2, selected_way_scan=1, independent_result_validation=2),
+                  forbidden_traversals=0, policy_and_route_s=10,
+                  navigation_allowed=False, production_migration='NO_GO')
+    compiled = copy.deepcopy(source)
+    compiled[damage] = True if damage=='navigation_allowed' else 1 if damage=='forbidden_traversals' else {} if damage=='counts' else 'changed'
+    with pytest.raises(Refused, match='compiled_profile_equivalence_refused'):
+        compare_profiles(source, compiled, 1)
+
+
+def test_equivalent_comparison_does_not_assert_a_speedup():
+    source = dict(status='PASS_SELECTED_COUNTRY_PROFILE', comparable_route_sha256='a'*64,
+                  graph_version='b'*64, source_version='c'*64, request_sha256='d'*64,
+                  config_sha256='e'*64, registry_sha256='f'*64, case_id='selected', counts=dict(java_route_batch=2, selected_way_scan=1, independent_result_validation=2),
+                  forbidden_traversals=0, policy_and_route_s=10,
+                  navigation_allowed=False, production_migration='NO_GO')
+    compiled = dict(source, policy_and_route_s=12)
+    result = compare_profiles(source, compiled, 1)
+    assert result['observed_request_delta_s'] == -2
+    assert result['representative_latency_or_capacity_proven'] is False
