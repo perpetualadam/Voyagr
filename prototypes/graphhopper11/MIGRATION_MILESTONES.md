@@ -807,3 +807,20 @@ isolated viewer and full-request protocol, retaining auth/origin/refusal checks 
 country cache bypass. Chromium regression uses small synthetic graphs only. Owner
 UK browser staging/acceptance remains pending; this adds no new milestone and
 closes neither broad Milestone 3 nor general Milestone 4 coverage.
+
+
+## Selected country-graph Pixel 6 checkpoint — 5 December 2026
+
+[Owner screenshots](UK_COUNTRY_CAMERA_EVIDENCE.md#selected-pixel-6-preview-and-reference-restoration--5-december-2026)
+show calculation and reference restoration completing on the separate v2 viewer
+at `c2789920`, with mandatory speed-camera input, one 0.310 km route, geometry,
+instructions and navigation unavailable. The earlier 35s budget was shorter than
+the owner's 36.664s policy-plus-route measurement; the isolated country viewer now
+uses a bounded 90s budget and reports aborts. This does not improve computation
+latency or close performance acceptance.
+
+Next selected phone checks: explicit device save/reload/fresh restoration, then
+unsupported mandatory avoidance refusal with the prior inspection retained. These
+remain inside the existing browser/phone acceptance scope. Broad Milestones 3, 4
+and 6 and the original migration/rollback gates remain open. No new milestone,
+general coverage claim or production GH8 replacement is established.

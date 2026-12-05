@@ -1,6 +1,7 @@
 # Owner-reported UK country-graph camera evidence
 
-Recorded 4 December 2026 from the owner's VPS2 terminal output. This is a transcript
+Recorded 4 December 2026 from the owner's VPS2 terminal output, with a selected
+Pixel 6 browser checkpoint added 5 December 2026. This is a transcript
 of selected diagnostics, not independent retrieval or certification of the retained
 report files. The operator has not supplied checksums for the complete report files.
 No private journey/GPS data or live navigation was used.
@@ -97,3 +98,40 @@ lineage, general app integration and browser/phone acceptance remain UNVERIFIED.
 Navigation and automatic selection remained false; production migration was NO_GO.
 The later [country browser factory/checks](COUNTRY_BROWSER_ACCEPTANCE.md) need their
 own owner acceptance; this result does not authorize a service deployment.
+
+
+## Selected Pixel 6 preview and reference restoration — 5 December 2026
+
+Owner-provided terminal output and Chrome screenshots show the updated isolated
+country viewer at main commit `c278992078a205998f0f6baeb8b409e616b3557b` working for
+`uk_country_forward` on the Pixel 6. The separately staged preflight reported the
+same source/config/graph identities above, `viewer_request_budget_ms: 90000`,
+`service_started: false`, navigation disabled and production migration NO_GO. The
+owner then started the separate `voyagr-gh11-country-browser-v2` container and
+reported authenticated readiness passing. This records owner execution, not a
+production deployment or independent inspection of that VPS.
+
+Chrome screenshots on the separate loopback origin port 18513 show:
+
+- Complete-request mode enabled with the registered public coordinates and an
+  explicit mandatory `speed_cameras` requirement.
+- One returned route, displayed as 0.310 km, rendered geometry and instructions
+  using Ecclesfield Road and Cowley View Road.
+- The status “1 route(s) passed selected fixture checks” with unresolved
+  preferences disclosed and navigation unavailable.
+- After the owner pressed reference restore, “Restoring and checking…” with the
+  restore button disabled, followed by the success status, the same 0.310 km
+  rendered route, and the restore button enabled again. Start stayed disabled.
+
+This is owner-observed successful calculation and reference-restoration UI for one
+selected country-graph journey. It is not independent instrumentation of the phone's
+HTTP/native calls or a timing measurement. Identical route geometry is expected for
+an unchanged request and is not by itself proof of fresh native work. The existing
+adapter and automated checks enforce the fresh-restore contract; the phone evidence
+confirms the observed UI completed. Screenshots are supplied in the conversation,
+not retained or checksum-attested as repository artifacts. Credentials are excluded.
+
+Device-database save/reload and unsupported-mandatory-rule refusal on this phone
+remain pending. General camera coverage/freshness/import lineage, arbitrary routes,
+GPS, offline use and navigation remain unverified. Broad Milestones 3, 4 and 6 are
+not closed, and GH8 production has not been replaced by this preview.
