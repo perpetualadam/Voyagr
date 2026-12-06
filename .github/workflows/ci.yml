@@ -124,6 +124,9 @@ jobs:
           tests/test_gh11_hazard_inventory.py
           tests/test_gh11_coverage_evidence.py
           tests/test_gh11_regional_preview.py
+          tests/test_gh11_request_identity.py
+          tests/test_gh11_compiled_runner.py
+          tests/test_gh11_country_profile.py
           tests/test_gh11_country_browser.py
           tests/test_gh11_country_camera_bridge.py
           tests/test_gh11_country_camera_pilot.py

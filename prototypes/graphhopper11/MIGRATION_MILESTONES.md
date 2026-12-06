@@ -1,7 +1,7 @@
 # GH11.1 migration milestones
 
-Updated: 2026-11-26. Overall: **NO-GO for production migration**.
-Work continues on PR #540; it is open and unmerged. UK production and GH8 remain
+Updated: 2026-12-05. Overall: **NO-GO for production migration**.
+Work continues on PR #551; it is open and unmerged. UK production and GH8 remain
 unchanged. Each milestone requires recorded evidence; a green test alone does
 not establish physical-phone behaviour or production readiness.
 
@@ -21,8 +21,8 @@ themselves mean another delivery milestone is complete.
 | 2. Isolated application connection | Complete for registered-case preview; operator/phone selected-case evidence only |
 | 3. Mandatory rules across the app | In progress; four original full UK acceptance rows remain open |
 | 4. Expanded hazard and route coverage | Pending; supporting diagnostics exist, general coverage/association proof does not |
-| 5. VPS2 performance | Pending; no capacity result inferred from synthetic tests |
-| 6. Pixel 6 / Android 14 acceptance | Pending for the updated application/navigation; earlier preview screenshots are limited evidence |
+| 5. VPS2 performance | Selected UK latency and two-client observation recorded; broader resource/capacity targets remain open |
+| 6. Pixel 6 / Android 14 acceptance | Optimized selected-preview phone checklist complete; updated full application/navigation acceptance pending |
 | 7. Migration and rollback rehearsal | Pending; no production migration authorized |
 
 **Priority reset:** pause further standalone index/boundary/decoder research. Keep
@@ -819,3 +819,126 @@ This is a working bounded Milestones 3/4 slice. The retained country graph still
 lacks the required complete regional import/inventory; real-region adoption and
 full app/network integration remain pending. Existing registered previews,
 navigation and production are unchanged.
+
+## Selected country-graph Pixel 6 checkpoint — 5 December 2026
+
+[Owner screenshots](UK_COUNTRY_CAMERA_EVIDENCE.md#selected-pixel-6-preview-and-reference-restoration--5-december-2026)
+show calculation and reference restoration completing on the separate v2 viewer
+at `c2789920`, with mandatory speed-camera input, one 0.310 km route, geometry,
+instructions and navigation unavailable. The earlier 35s budget was shorter than
+the owner's 36.664s policy-plus-route measurement; the isolated country viewer now
+uses a bounded 90s budget and reports aborts. This does not improve computation
+latency or close performance acceptance.
+
+Next selected phone checks: explicit device save/reload/fresh restoration, then
+unsupported mandatory avoidance refusal with the prior inspection retained. These
+remain inside the existing browser/phone acceptance scope. Broad Milestones 3, 4
+and 6 and the original migration/rollback gates remain open. No new milestone,
+general coverage claim or production GH8 replacement is established.
+
+
+## Selected phone checklist complete; performance handoff — 5 December 2026
+
+The owner confirmed explicit device save/reload/fresh restoration and showed
+unsupported mandatory unpaved avoidance refusing with the prior inspection
+retained. Together with calculation and reference restoration, this completes the
+finite selected Pixel 6 checklist on the v2 country preview. See the
+[owner evidence](UK_COUNTRY_CAMERA_EVIDENCE.md#selected-device-persistence-and-mandatory-rule-refusal--5-december-2026).
+Broad Milestone 6 is not closed, and no additional phone-test hunt is added here.
+
+Next is the existing performance milestone: the
+[one-shot country profiler](COUNTRY_CAMERA_PERFORMANCE.md) separates repeated
+identity checks, selected-way scanning, Java batches and independent validation.
+It keeps the original fresh-work checks and claims no country-scale speedup from
+synthetic tests. The owner timing remains 36.664s until a new measurement proves
+otherwise. Production migration remains NO_GO.
+
+## First performance experiment: verified compiled runner — 5 December 2026
+
+The owner's retained-country profile measured 39.163766s policy-plus-route time,
+with 16.041088s in Java batches, 11.994532s in repeated identity verification and
+11.110804s in the selected-way scan. Engine query time alone was about 81ms.
+The [compiled-runner experiment](COUNTRY_CAMERA_PERFORMANCE.md#verified-compiled-runner-experiment)
+compares normal source launches with process-private verified bytecode reuse.
+Fresh route JVMs, camera scans, identity checks and independent validations remain.
+
+Local synthetic comparisons returned equivalent routes with reduced request wall
+time, and negative tests refused bytecode/source changes without fallback. These
+are experiment results, not a retained-country or production speedup. The next
+owner run compares both modes on the same UK inputs and reports compilation/setup
+separately. Default viewer behavior and running services remain unchanged; the
+performance/capacity milestone and production migration gates remain open.
+
+## Compiled UK comparison and request-local identity experiment — 5 December 2026
+
+The owner comparison observed equivalent 0.310148 km selected routes, with policy
+plus route reducing from 40.284384s source launch to 24.385070s compiled launch.
+Compilation/setup was reported separately and both modes retained fresh-work and
+validation counts. This is a single source-first comparison with cache/load bias,
+not a performance/capacity gate pass or an update of the running viewer.
+
+The next experiment targets the remaining 11.941993s identity-check hotspot with
+request-local full boundary hashes and intermediate metadata/memory drift checks.
+It is explicitly opt-in, requires read-only mounts in the owner CLI and preserves
+fresh camera scans and route validators. See the performance protocol. Its country
+result is still pending; no new milestone or production migration is introduced.
+
+
+## Request-local UK result and remaining phase attribution — 5 December 2026
+
+The owner observed equivalent selected routes in 23.635870s compiled-strict and
+16.495700s request-scoped, with read-only mounts verified, four full native checks,
+20 metadata checks and the original scan/query/validation counts preserved. This
+is a one-sample result with order/cache bias, not a capacity or production gate.
+
+Next, finer native association/setup and scan-hash/process/matching timings break
+down the remaining 6.349887s Java-batch and 5.625176s selected-scan phases. Final-case
+query milliseconds alone omit association-control work. These additions retain
+all work and make no further speedup claim; the next optimization follows that
+measurement within the existing performance milestone. Services remain unchanged.
+
+The owner phase diagnostic at 89eb9a41 observed 16.969768s scoped versus
+23.250450s strict, equivalent selected routes and unchanged fresh checks.
+The next isolated performance experiment pairs baseline/excluded queries in one
+fresh compiled process while retaining the separate fresh scan and both
+independent validators. It is off by default and changes no running service.
+Country timing for that experiment remains unmeasured; performance/capacity and
+production migration gates remain open. This adds no migration milestone.
+
+The owner observed equivalent selected routes at 13.576301s batched versus
+16.460154s separate in the first fresh route-pair comparison. The bounded next
+check repeats fresh pairs in alternating order, retaining every validation and
+reporting variation. Its VPS result is pending; no running preview or migration
+gate changes, and no new milestone is introduced.
+
+Four owner alternating pairs at 759a3450 preserved equivalent selected routes and
+all validations; batching was faster in all four, with 3.003286s median paired
+saving. Prepare a separate optimized viewer for the same finite phone acceptance
+checks. Its acceptance is pending; existing preview, coverage/freshness/lineage,
+capacity and production gates are unchanged. This is evidence within the existing
+performance/app milestones, not a new milestone or migration approval.
+
+**5 December, optimized v3 selected phone slice complete:** owner screenshots on
+18514 support calculation, explicit device save/reload/restore, mandatory unpaved
+refusal with the camera rule retained, disabled saving for the changed request,
+retained old preview/instructions and disabled navigation. See
+[UK_COUNTRY_CAMERA_EVIDENCE.md](UK_COUNTRY_CAMERA_EVIDENCE.md). All eight checks
+passed on fcb27b8a. This closes the finite optimized-preview phone checklist,
+not broad Milestone 6 or production navigation. No more timing optimization is
+required before the next bounded Milestone 5 check: observe the existing one-worker
+preview under two simultaneous clients. Coverage, freshness, import lineage,
+arbitrary journeys, capacity and migration gates remain open.
+
+**5 December, selected two-client observation complete:** four sequential flows
+had 13.229814s median; simultaneous flows took 26.059691s/15.588668s, group
+26.063578s. All six returned the same 0.310148km candidate with zero forbidden
+traversals and no timeout. This is PASS for the bounded single-worker observation,
+not production capacity, resource headroom or parallel native execution. See
+[COUNTRY_CAPACITY_ACCEPTANCE.md](COUNTRY_CAPACITY_ACCEPTANCE.md).
+
+The current original-scope review and next functional priority are in
+[MIGRATION_GAP_REVIEW.md](MIGRATION_GAP_REVIEW.md): stop extending the selected
+phone/performance checklist; address the declared-region association/coverage
+dependency before expanding general journey eligibility. Do not automatically
+increase workers or resume standalone index/topology research. Broader Milestones
+3–7 remain open and production remains NO_GO.
