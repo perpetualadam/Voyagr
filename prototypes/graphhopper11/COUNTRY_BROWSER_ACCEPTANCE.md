@@ -50,15 +50,15 @@ No skipped case is counted as a browser pass.
 
 ## Owner boundary
 
-The [owner app-adapter result](UK_COUNTRY_CAMERA_EVIDENCE.md) used in-process Flask
-only. It does not establish this browser factory on the UK graph. The next owner
-step is a separately reviewed private browser-preview package with the pinned UK
-inputs, a distinct password and a new isolated origin/socket. Do not replace or
-restart the existing preview/production service, publish a listener or reuse a real
-browser profile as part of these tests. No owner deployment/run command is issued
-by this change. Browser/phone acceptance on the retained UK graph remains pending;
-coverage/freshness/import lineage and broader app integration remain unverified.
-Navigation/automatic selection remain false and production migration is NO_GO.
+The [owner app-adapter result](UK_COUNTRY_CAMERA_EVIDENCE.md) initially used
+in-process Flask only. The initial browser preparation added no owner deployment
+or run command and did not establish the UK graph on a phone. The owner subsequently
+staged and started separate private previews with distinct credentials and Unix
+sockets, preserving the existing preview and production services. The selected
+phone checkpoint below records the resulting calculation and restoration evidence.
+General acceptance, coverage/freshness/import lineage and broader app integration
+remain unverified. Navigation/automatic selection remain false and production
+migration is NO_GO.
 
 ## Pixel 6 timeout observation and status correction
 
@@ -92,4 +92,37 @@ same ticket still owns policy and route/restore, settings/owner changes still
 cancel immediately, and finish clears the timer. A 36.664s synthetic response can
 now finish, while an unfinished country request aborts at 90s. This does not make
 native computation faster, extend the server's limits, or guarantee country
-performance. Physical-phone route rendering remains pending. No VPS service is updated by this code change.
+performance. At implementation time physical-phone route rendering remained pending;
+the subsequent selected owner checkpoint is recorded below. No VPS service was
+updated by the code change itself.
+
+
+## Selected owner phone checkpoint and next acceptance step
+
+The [5 December Pixel 6 evidence](UK_COUNTRY_CAMERA_EVIDENCE.md#selected-pixel-6-preview-and-reference-restoration--5-december-2026)
+records successful calculation and reference restoration for `uk_country_forward`
+on the owner-started separate v2 preview. Both show one 0.310 km rendered route,
+mandatory speed-camera input and navigation unavailable. This closes that selected
+UI checkpoint, not broad phone or migration acceptance.
+
+Next, test the explicit device database in the same regular Chrome profile and
+same preview origin (port 18513). Incognito data is temporary and is not the target
+of the persistence check. With a currently validated complete preview, expand
+“Device-only saved test plans” and press “Save validated test plan on this device”.
+Wait for the saved confirmation before reloading. Reload the page without changing
+its origin, leave the tunnel running, expand the same section and press “Load this
+owner's saved test plans”. Select the saved `uk_country_forward` entry and press
+“Restore saved plan with fresh validation”. Allow up to 90 seconds in the foreground.
+Expected: the saved entry survives reload, the restored complete input still has
+mandatory speed-camera avoidance, the selected-check success status and 0.310 km
+geometry/instructions return, and Start remains disabled. Merely seeing the saved
+entry is not fresh-route validation. Do not clear browser data or alter local-owner
+state during this test; nothing is saved automatically. The owner subsequently confirmed this sequence; see the device checkpoint below.
+
+The owner also supplied the unsupported mandatory unpaved-rule refusal screenshot,
+with mandatory camera input preserved and the prior inspection retained. The
+[device checkpoint](UK_COUNTRY_CAMERA_EVIDENCE.md#selected-device-persistence-and-mandatory-rule-refusal--5-december-2026)
+records both results and their evidence limits. The selected phone checklist is
+complete; broad device, coverage and production gates remain open. These checks
+are inside the existing milestones, not new milestones. The next work is the
+[registered preview performance profile](COUNTRY_CAMERA_PERFORMANCE.md).
