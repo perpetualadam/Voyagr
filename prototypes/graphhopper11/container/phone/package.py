@@ -10,7 +10,7 @@ import subprocess
 def selected(name):
     path = Path(name)
     if path.parts[:4] == ('prototypes', 'graphhopper11', 'container', 'phone'):
-        return path.name in {'app.py', 'wsgi.py', 'healthcheck.py'}
+        return path.name in {'app.py', 'wsgi.py', 'healthcheck.py', 'setup.js'}
     if path.parts[:3] == ('prototypes', 'graphhopper11', 'container'):
         return name == 'prototypes/graphhopper11/container/healthcheck.py'
     if path.name.endswith('_test_server.py'):

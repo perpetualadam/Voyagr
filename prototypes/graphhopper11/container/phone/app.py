@@ -80,6 +80,11 @@ def install_guard(app, region, password):
     app.before_request_funcs.setdefault(None, []).insert(0, guard)
     app.config['MAX_CONTENT_LENGTH'] = 4096
 
+    @app.get('/static/gh11-regional-setup.js')
+    def setup_script():
+        return app.response_class(Path(__file__).with_name('setup.js').read_bytes(),
+                                  mimetype='application/javascript')
+
     @app.get('/api/prototype/regional/context')
     def context():
         try:
@@ -96,7 +101,12 @@ def install_guard(app, region, password):
     @app.after_request
     def private_response(response):
         if request.path == '/' and response.status_code == 200 and response.mimetype == 'text/html':
-            banner = '<aside id="regionalPreviewNotice" role="status" style="position:fixed;top:0;left:0;right:0;z-index:10000;background:#182539;color:white;padding:4px;text-align:center;font-size:12px">Regional route inspection · no basemap · navigation disabled</aside>'
+            banner = ('<aside id="regionalPreviewNotice" style="position:fixed;top:0;left:0;right:0;z-index:10000;background:#182539;color:white;padding:4px;font-size:12px">'
+                      '<details><summary>Regional test preview · no basemap · navigation disabled</summary>'
+                      '<p>Two-point car previews. Require mapped speed-camera avoidance only; other avoidances off.</p>'
+                      '<button type="button" id="regionalUseSupportedSettings">Use supported car settings</button>'
+                      '<p id="regionalSetupStatus" role="status" aria-live="polite">Select settings, enter two points, then Calculate. This button does not calculate a route.</p>'
+                      '</details></aside><script defer src="/static/gh11-regional-setup.js"></script>')
             response.set_data(response.get_data(as_text=True).replace('<body>', '<body>' + banner, 1))
         response.headers['Cache-Control'] = 'private, no-store'
         response.headers['Pragma'] = 'no-cache'

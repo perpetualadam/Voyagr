@@ -17,7 +17,7 @@ from prototypes.graphhopper11.container.phone.package import selected
 def client():
     app = Flask(__name__)
     region = SimpleNamespace(verify=Mock(), versions={'policy_version':'a'*64}, scope=lambda: {'navigation_allowed':False})
-    app.add_url_rule('/', endpoint='index', view_func=lambda: 'UK page')
+    app.add_url_rule('/', endpoint='index', view_func=lambda: '<html><body>UK page</body></html>')
     app.add_url_rule('/api/route', endpoint='route', view_func=lambda: {'success':True}, methods=['POST'])
     app.add_url_rule('/api/me', endpoint='account', view_func=lambda: pytest.fail('Blocked API executed'))
     @app.after_request
@@ -33,7 +33,7 @@ def auth(**extra):
     return {'Authorization':'Basic '+base64.b64encode(('prototype:'+'a'*64).encode()).decode(), **extra}
 
 
-@pytest.mark.parametrize('path',['/','/api/route','/static/example.js','/api/prototype/regional/context'])
+@pytest.mark.parametrize('path',['/','/api/route','/static/gh11-regional-setup.js','/static/example.js','/api/prototype/regional/context'])
 def test_every_surface_requires_authentication(client,path):
     assert client.get(path).status_code==401
 
@@ -41,6 +41,8 @@ def test_every_surface_requires_authentication(client,path):
 def test_allowlist_csrf_and_final_headers(client):
     response=client.get('/',headers=auth())
     assert response.status_code==200
+    assert 'regionalUseSupportedSettings' in response.get_data(as_text=True)
+    assert client.get('/static/gh11-regional-setup.js',headers=auth()).status_code==200
     assert response.headers['Cache-Control']=='private, no-store'
     assert 'Access-Control-Allow-Origin' not in response.headers
     assert "connect-src 'self'" in response.headers['Content-Security-Policy']

@@ -96,3 +96,19 @@ revision and validity. A future operator stage must retain original evidence and
 create a new checked manifest/context; an old expired context is not refreshed by
 restarting this image. If its import lineage is incompatible, refuse and review
 that prerequisite separately rather than importing automatically.
+
+## Explicit owner policy setup
+
+The isolated banner contains **Use supported car settings**. The owner must click
+it to select a two-point petrol/diesel car request with mandatory speed-camera
+avoidance only and the other optional avoidance/journey settings off. This changes
+the active device profile explicitly; it does not choose endpoints, calculate,
+select a route or enable navigation. The production page has no such control.
+The button refuses while a journey is active or a journey commit is pending.
+
+The packaged Chromium acceptance uses this button and types coordinates through
+the normal inputs. Earlier package acceptance seeded the narrow policy directly
+in device storage; that did not establish that an owner could select it in the UI.
+The original generic camera toggle requests additional camera categories that this
+snapshot cannot verify. Those requests continue to refuse. Existing selected Pixel
+6 and concurrency evidence is preserved at its original scope and revision.
