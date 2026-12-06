@@ -6,7 +6,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
  const config=JSON.parse(fs.readFileSync(0,'utf8'));const origin=config.origin;assert.equal(new URL(origin).hostname,'127.0.0.1');
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_BINARY||(fs.existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined),args:['--no-sandbox','--enable-unsafe-swiftshader']});
  const context=await browser.newContext({serviceWorkers:'block',httpCredentials:{username:'prototype',password:config.password}});const page=await context.newPage();page.setDefaultTimeout(15000);
- let phase='boot';
+ let phase='boot',routeRequests=0;
+ page.on('request',request=>{if(new URL(request.url()).pathname==='/api/route')routeRequests++;});
  try{
   const external=[];
   await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==origin){external.push(url.hostname);return route.abort();}return route.continue();});
@@ -27,16 +28,28 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     };
    });
   }
-  async function configure(detour=17){
-   await page.evaluate(detour=>{
-    VoyagrAutoGpsOrchestration.setAutoGpsEnabled(false);VoyagrAutoGpsOrchestration.stopAutoGpsLocation();
-    document.getElementById('optimizeStopOrder').checked=false;saveMultiDropPreferences();
-    document.getElementById('maxDetour').value=String(detour);saveRoutePreferences();
-    localStorage.setItem('pref_avoidance_mode','mandatory');document.getElementById('avoidanceMode').value='mandatory';localStorage.setItem('pref_avoid_motorways','false');for(const key of ['pref_caz','pref_cameras','pref_trafficLightsAvoid','pref_railwayCrossingsAvoid','pref_tolls','pref_avoid_tollRoads'])localStorage.setItem(key,'false');localStorage.setItem('pref_avoidance_requirements',JSON.stringify([{category:'speed_cameras',enabled:true,mode:'mandatory'}]));
-    saveAllSettings();
-    for(const [id,point] of [['start',[.003,.01]],['end',[0,.02]]]){const input=document.getElementById(id);input.value=point.join(',');Object.assign(input.dataset,{lat:String(point[0]),lon:String(point[1]),displayName:input.value,journeySource:'coordinates'});}
-   },detour);
-   await page.evaluate(()=>VoyagrProfileStoreOrchestration.persistActiveProfile());
+  async function planner(){
+   const install=page.getByRole('button',{name:'Not now',exact:true});
+   if(await install.isVisible())await install.click();
+   const cancel=page.getByRole('button',{name:'Cancel navigation startup',exact:true});
+   if(await cancel.isVisible())await cancel.click();
+   if(await page.locator('#bottomSheet').getAttribute('aria-expanded')==='false')await page.locator('.bottom-sheet-handle').click();
+   if(!await page.locator('#navigationTab').isVisible()){
+    const details=page.locator('#previewMoreTools');
+    if(await details.getAttribute('open')===null)await details.locator('summary').click();
+    await page.getByRole('button',{name:'Modify route',exact:true}).click();
+   }
+  }
+  async function configure(){
+   await planner();
+   phase='owner policy setup through actual UI';
+   await page.locator('#regionalPreviewNotice summary').click();
+   await page.locator('#regionalUseSupportedSettings').click();
+   await page.waitForFunction(()=>document.getElementById('regionalSetupStatus')?.textContent.includes('Settings ready'));
+   await page.locator('#regionalPreviewNotice summary').click();
+   await page.locator('#start').fill('0.003,0.01');
+   await page.locator('#end').fill('0,0.02');
+   await page.locator('#end').press('Tab');
   }
   const contextInfo=await (await page.request.get(origin+'/api/prototype/regional/context')).json();
   assert.equal(contextInfo.region_scope.source_scope,'PINNED_OSM_SNAPSHOT_RECORDS_ONLY');
@@ -44,11 +57,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   async function retained(before){assert.equal(await snapshot(),before);await page.waitForFunction(()=>__labMounted());}
   async function calculate(status=200){
    await page.waitForFunction(()=>map.loaded()&&!map.isMoving()&&!VoyagrJourneyModes.isJourneyCommitPending());
+   await planner();
    const response=page.waitForResponse(value=>new URL(value.url()).pathname==='/api/route');
-   await page.evaluate(()=>calculateRoute());const got=await response;assert.equal(got.status(),status,got.request().postData());
+   const [,got]=await Promise.all([page.locator('button[onclick="calculateRoute()"]').click(),response]);assert.equal(got.status(),status,got.request().postData());
    if(status===200){const body=await got.json();await page.waitForFunction(id=>lastCalculatedRoute?.id===id&&!VoyagrJourneyModes.isJourneyCommitPending(),body.routes[0].id);await page.waitForFunction(()=>__labMounted());return body;}
   }
-  await page.goto(origin,{waitUntil:'load'});await ready();await configure();const first=await calculate();
+  await page.goto(origin,{waitUntil:'load'});await ready();const beforeSetup=routeRequests;await configure();assert.equal(routeRequests,beforeSetup,'Setup must not calculate automatically');const first=await calculate();
   assert.equal(first.region_scope.source_scope,'PINNED_OSM_SNAPSHOT_RECORDS_ONLY');
   assert.equal(first.routes[0].routing_context.scope,'PINNED_OSM_SNAPSHOT_RECORDS_ONLY');
   assert.equal(first.routes[0].navigation_allowed,false);
@@ -66,17 +80,17 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   assert.equal(restored.routes[0].routing_context.policy_version,first.routes[0].routing_context.policy_version);
   assert.deepEqual(restored.routes[0].polyline,first.routes[0].polyline);
 
-  phase='second unregistered endpoint pair';await page.evaluate(()=>{const el=document.getElementById('end');el.value='0,0';Object.assign(el.dataset,{lat:'0',lon:'0',displayName:'0,0',journeySource:'coordinates'});});
+  phase='second unregistered endpoint pair';await planner();await page.locator('#end').fill('0,0');await page.locator('#end').press('Tab');
   const second=await calculate();assert.notEqual(second.routes[0].routing_context.request_binding,first.routes[0].routing_context.request_binding);
   const before=await snapshot();
   phase='unsupported mandatory rule';await page.evaluate(()=>localStorage.setItem('pref_avoidance_requirements',JSON.stringify([{category:'railway_crossings',enabled:true,mode:'mandatory'}])));
   await calculate(422);await retained(before);
-  phase='outside permitted region';await configure();await page.evaluate(()=>{const el=document.getElementById('end');el.value='1,1';Object.assign(el.dataset,{lat:'1',lon:'1',displayName:'1,1',journeySource:'coordinates'});});
+  phase='outside permitted region';await configure();await page.locator('#end').fill('1,1');await page.locator('#end').press('Tab');
   await calculate(422);await retained(before);
   assert.equal(await page.evaluate(()=>VoyagrJourneyModes.startNavigation()),false);
   assert.equal(external.length,0);
   console.log(JSON.stringify({status:'PASS_LOCAL_REGIONAL_PHONE_CHROMIUM',
-   socket_package:true,authenticated_assets:true,device_save_reload:true,fresh_calculate:true,
+   setup_did_not_calculate:true,owner_policy_ui:true,socket_package:true,authenticated_assets:true,device_save_reload:true,fresh_calculate:true,
    refused_replacement_retained:true,external_requests_sent:0,navigation_allowed:false,phone_acceptance:'UNVERIFIED'}));
  }catch(error){console.error(phase+': '+error.stack);process.exitCode=1;}
  finally{await browser.close();}
