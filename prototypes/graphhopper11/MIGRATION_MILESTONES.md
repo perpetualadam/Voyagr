@@ -808,6 +808,16 @@ country cache bypass. Chromium regression uses small synthetic graphs only. Owne
 UK browser staging/acceptance remains pending; this adds no new milestone and
 closes neither broad Milestone 3 nor general Milestone 4 coverage.
 
+## Bounded parent-to-region source stage — 5 December 2026
+
+[REGION_EXPORT.md](REGION_EXPORT.md) implements a retained export from an existing
+checksum-pinned parent, with fixed-point enforcement/restriction parent/reference
+closure, tool/observer/validator identities and an explicit source-only assessment.
+Real synthetic PBF tests cover complete-way escape and off-box camera references.
+The owner command targets the public Ecclesfield area in a new private directory.
+No graph import, service change or routing authority is included. Real-data output
+is pending; source-only success still requires a separately observed import and
+complete native/source inventory before regional execution can be enabled.
 ## Bounded snapshot regional execution — 5 December 2026
 
 The owner chose pinned OSM camera records, refusing unresolved associations.

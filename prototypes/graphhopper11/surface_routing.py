@@ -83,7 +83,8 @@ def source_geometry(snapshot):
         if len(nodes)>MAX_POINTS:raise ValueError()
         for way in root.findall('way'):
             points=tuple(nodes[int(node.attrib['ref'])] for node in way.findall('nd'))
-            if len(points)<2 or len(set(points))!=len(points):raise ValueError()
+            unique_points = points[:-1] if len(points) >= 4 and points[0] == points[-1] else points
+            if len(points)<2 or len(set(unique_points))!=len(unique_points):raise ValueError()
             count+=len(points)
             ways[int(way.attrib['id'])]=points
         if not 1<=len(ways)<=MAX_WAYS or count>MAX_POINTS:raise ValueError()

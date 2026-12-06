@@ -71,7 +71,9 @@ def source_memberships(snapshot):
             nodes[item_id] = {'point': point, 'tags': tags}
         elif element.tag == 'way':
             refs = tuple(_id(child.get('ref')) for child in element.findall('nd'))
-            if item_id in ways or len(ways) >= 64 or len(refs) < 2 or len(set(refs)) != len(refs):
+            # A simple closed way repeats its first node exactly once at the end.
+            unique_refs = refs[:-1] if len(refs) >= 4 and refs[0] == refs[-1] else refs
+            if item_id in ways or len(ways) >= 64 or len(refs) < 2 or len(set(unique_refs)) != len(unique_refs):
                 raise source.SurfaceRefused('crossing_source_ways')
             ways[item_id] = {'refs': refs, 'tags': tags}
         elif element.tag == 'relation':
