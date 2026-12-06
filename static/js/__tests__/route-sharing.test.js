@@ -107,6 +107,8 @@ describe('route-sharing module', () => {
     });
 
     test.each([
+        {routing_context:{scope:'PINNED_OSM_SNAPSHOT_RECORDS_ONLY',request_binding:'a'.repeat(64),region_scope:{source_scope:'PINNED_OSM_SNAPSHOT_RECORDS_ONLY'}}},
+        {avoidance_assessment:{claim:'PINNED_OSM_SNAPSHOT_RECORDS_ONLY'}},
         {routing_context:{scope:'selected_fixture_graph_checks_only',request_binding:'a'.repeat(64)}},
         {avoidance_assessment:{claim:'selected_fixture_graph_checks_only'}},
         {routing_context:{scope:'other'},avoidance_assessment:{claim:'selected_fixture_graph_checks_only'}},
@@ -121,7 +123,9 @@ describe('route-sharing module', () => {
         expect(saved.duration_minutes).toBe(17);
         expect(restored.navigation_allowed).toBe(false);
         expect(restored.automatic_selection_allowed).toBe(false);
-        expect(restored.routing_context.scope).toBe('selected_fixture_graph_checks_only');
+        const regional=metadata.routing_context?.scope==='PINNED_OSM_SNAPSHOT_RECORDS_ONLY'||metadata.avoidance_assessment?.claim==='PINNED_OSM_SNAPSHOT_RECORDS_ONLY';
+        expect(restored.routing_context.scope).toBe(regional?'PINNED_OSM_SNAPSHOT_RECORDS_ONLY':'selected_fixture_graph_checks_only');
+        if(metadata.routing_context?.region_scope)expect(restored.routing_context.region_scope).toEqual(metadata.routing_context.region_scope);
         if(metadata.routing_context?.scope==='selected_fixture_graph_checks_only')expect(restored.routing_context.request_binding).toBe('a'.repeat(64));
         expect(restored.navigation_resume_requires_fresh_gps).toBe(true);
         expect(RS.buildSaveCurrentRoutePlan({lastCalculatedRoute:{navigation_allowed:true,automatic_selection_allowed:true},routeName:'Ordinary'}).savedRoute.navigation_allowed).toBeUndefined();

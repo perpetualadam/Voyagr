@@ -317,3 +317,14 @@ def test_unsupported_marker_refuses_factory_with_known_matched_cameras(tmp_path,
         RegionalSnapshotPreview(native, bounds=BOUNDS, route_bounds=[-.005,-.005,.025,.005],
             export_receipt=receipt, export_receipt_sha256=hashlib.sha256(receipt.read_bytes()).hexdigest(),
             observed_at_epoch=100, valid_until_epoch=200, isolated=True, clock=lambda:150)
+
+
+@pytest.mark.skipif(os.environ.get('GH11_BROWSER_ACCEPTANCE') != '1', reason='Explicit isolated Chromium acceptance not requested')
+def test_real_chromium_full_uk_regional_calculate_save_and_fresh_request(observed, tmp_path):
+    from test_gh11_isolated_app import _run_full_uk_browser
+    evidence = _run_full_uk_browser(observed.manifest, tmp_path, 'uk-regional-acceptance.cjs', tls=True, regional=True)
+    assert evidence['status'] == 'PASS_REGIONAL_UK_CALCULATE'
+    assert evidence['engine'] == 3
+    assert evidence['fresh_restored_request'] and evidence['device_save_reload_inspection']
+    assert evidence['failed_replacement_retained'] and evidence['navigation_allowed'] is False
+    assert evidence['physical_phone_acceptance'] == 'UNVERIFIED'

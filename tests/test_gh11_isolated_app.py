@@ -945,7 +945,7 @@ def test_real_chromium_http_settings_and_restore(app, manifest, monkeypatch):
     _run_real_browser(app,monkeypatch,'browser-acceptance.cjs','PASS_ISOLATED_CHROMIUM_HTTP',{'execute':1,'validate':4})
 
 
-def _run_full_uk_browser(manifest, tmp_path, runner_name, *, tls=False):
+def _run_full_uk_browser(manifest, tmp_path, runner_name, *, tls=False, regional=False):
     """Full app boots in a clean copy; its ordinary Calculate reaches real Java."""
     import shutil
     import signal
@@ -967,7 +967,7 @@ def _run_full_uk_browser(manifest, tmp_path, runner_name, *, tls=False):
         target.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(original,target)
     manifest_file, ready = tmp_path/'manifest.json', tmp_path/'ready.json'
-    manifest_file.write_text(json.dumps(manifest))
+    manifest_file.write_text(json.dumps(dict(manifest, _uk_test_region=True) if regional else manifest))
     env = {key:os.environ[key] for key in ('PATH','JAVA_HOME') if key in os.environ}
     env.update(PYTHON_DOTENV_DISABLED='1',VOYAGR_PERSONAL_MODE='1',
                GH11_UK_TEST_ROOT=str(tmp_path),PYTHONDONTWRITEBYTECODE='1')

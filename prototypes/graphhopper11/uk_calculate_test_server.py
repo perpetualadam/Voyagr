@@ -29,7 +29,9 @@ def main():
     from voyagr_web import app
     from prototypes.graphhopper11.isolated_app import Refused, create_app
 
-    isolated = create_app(json.loads(manifest_file.read_text()), password='f' * 64)
+    manifest = json.loads(manifest_file.read_text())
+    regional_test = manifest.pop('_uk_test_region', False)
+    isolated = create_app(manifest, password='f' * 64)
     bridge = isolated.extensions['gh11_app_request_bridge']
     private_cache = isolated.extensions['gh11_private_cache']
     identities = {key: bridge.bridge.manifest[key]
@@ -109,6 +111,37 @@ def main():
     from voyagr.services.routing.gh11_preview import install_registered_preview
     install_registered_preview(app, bridge, isolated=True,
         case_selector=lambda: request.headers.get('X-GH11-UK-Case', 'detour'))
+
+    if regional_test:
+        import time
+        from prototypes.graphhopper11.isolated_app import LocalJavaBridge
+        from prototypes.graphhopper11.regional_preview import RegionalSnapshotPreview
+        from voyagr.services.routing.gh11_preview import install_regional_preview
+        native = LocalJavaBridge(manifest)
+        native.route('seed', force_refresh=True)
+        now = int(time.time())
+        region = RegionalSnapshotPreview(native, bounds=[-.01, -.01, .03, .02],
+            observed_at_epoch=now, valid_until_epoch=now + 600, isolated=True)
+        regional_calculate = region.calculate
+
+        def calculate_regional(body, versions):
+            calls['route'] += 1
+            try:
+                if request.headers.get('X-GH11-UK-Fault') == 'engine_outage':
+                    raise Refused('transport_timeout')
+                result = regional_calculate(body, versions)
+                calls['engine'] += 1
+                calls['accepted'].append(dict(app_request=body,
+                    binding=result['request_binding'], region_scope=result['region_scope'],
+                    forbidden=[row['forbidden_traversals'] for row in result['candidates']]))
+                return result
+            except Refused as error:
+                print('Regional synthetic refusal:', str(error), flush=True)
+                calls['refused'] += 1
+                raise
+
+        region.calculate = calculate_regional
+        install_regional_preview(app, region, isolated=True)
 
     def dispatch():
         if request.path == '/__lab__/evidence':

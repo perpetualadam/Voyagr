@@ -1,4 +1,5 @@
 """Offline regressions for the real decorated handler's preview boundary."""
+import copy
 from unittest.mock import Mock
 import pytest
 from voyagr.services.routing.gh11_preview import FLAG, EXTENSION
@@ -181,3 +182,67 @@ def test_fuel_response_wrapper_retains_preview_restrictions(web, monkeypatch):
     assert payload['routes'][0]['fuel_pricing']['source'] == 'MANUAL'
     assert payload['navigation_allowed'] is False
     assert payload['routes'][0]['automatic_selection_allowed'] is False
+
+
+# Native handler acceptance uses the same complete observed synthetic region.
+from test_gh11_regional_preview import observed, region, body as regional_body  # noqa: F401
+
+
+def test_full_uk_handler_regional_calculate_and_fresh_saved_request(region, web, monkeypatch):
+    from voyagr.services.routing.gh11_preview import install_regional_preview
+    from voyagr.services.routing import integrity_api
+    legacy = Mock(side_effect=AssertionError('Regional request must not use legacy routing or hazard assessment'))
+    monkeypatch.setattr(web, 'resolve_fuel_pricing', legacy)
+    monkeypatch.setattr(integrity_api, 'assess_response', legacy)
+    install_regional_preview(web.app, region, isolated=True)
+    client = web.app.test_client()
+    selected = regional_body()
+    calculate = region.calculate
+    calls = []
+    def counted(request, versions):
+        calls.append(copy.deepcopy(request))
+        return calculate(request, versions)
+    monkeypatch.setattr(region, 'calculate', counted)
+    for raw in ['{"start":"0,0","start":"1,1"}',
+                '{"settings":{"rule":1,"rule":2}}',
+                '{"padding":"' + 'x' * 4096 + '"}']:
+        response = client.post('/api/route', data=raw, content_type='application/json')
+        assert response.status_code == 422
+        assert 'routes' not in response.get_json()
+    assert calls == []
+    first = client.post('/api/route', json=selected)
+    assert first.status_code == 200
+    payload = first.get_json()
+    assert payload['region_scope'] == region.scope()
+    for route in payload['routes']:
+        assert route['navigation_allowed'] is False
+        assert route['automatic_selection_allowed'] is False
+        assert route['routing_context']['policy_version'] == region.versions['policy_version']
+        assert route['routing_context']['region_scope'] == region.scope()
+        assert route['routing_context']['scope'] == 'PINNED_OSM_SNAPSHOT_RECORDS_ONLY'
+        assert route['gh11_evidence']['forbidden_traversals'] == 0
+    # A restored selected request traverses Calculate freshly, never legacy cache.
+    restored = client.post('/api/route', json=copy.deepcopy(selected))
+    assert restored.status_code == 200
+    assert restored.get_json()['routes'][0]['id'] == payload['routes'][0]['id']
+    assert calls == [selected, selected]
+    assert not any('__Host-voyagr-route-scope=' in cookie for cookie in restored.headers.getlist('Set-Cookie'))
+    changed = regional_body(end='0,0')
+    different = client.post('/api/route', json=changed)
+    assert different.status_code == 200
+    assert different.get_json()['routes'][0]['id'] != payload['routes'][0]['id']
+    for refused in [regional_body(start='1,1'), dict(selected, avoid_unpaved=True)]:
+        response = client.post('/api/route', json=refused)
+        assert response.status_code == 422
+        assert 'routes' not in response.get_json()
+    region._clock = lambda: 200
+    assert client.post('/api/route', json=selected).status_code == 422
+    legacy.assert_not_called()
+
+
+def test_regional_installation_cannot_be_requested_by_client(web):
+    from voyagr.services.routing.gh11_preview import install_regional_preview, FLAG
+    for isolated, context in [(False, None), (True, Mock())]:
+        with pytest.raises(ValueError, match='isolated_regional_context_required'):
+            install_regional_preview(web.app, context, isolated=isolated)
+    assert web.app.config[FLAG] is False

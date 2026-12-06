@@ -164,6 +164,13 @@ For each next task, name the original row, observable acceptance check and resul
 (PASS within scope / PARTIAL / BLOCKED). If blocked, record the specific dependency
 and its milestone rather than reporting more diagnostics as delivery completion.
 
+**Regional UK Calculate integration — 6 December:**
+[REGIONAL_UK_CALCULATE.md](REGIONAL_UK_CALCULATE.md) describes the explicit isolated
+regional installer through the normal UK handler, device inspection metadata and
+fresh Calculate acceptance. This extends the bounded Milestone 3 preview scope;
+it does not close the broad row, replace earlier owner evidence or authorize
+navigation, deployment or a new VPS listener.
+
 ## 1. Prototype evidence review — COMPLETE (self-review)
 
 Reviewed code baseline: `9c44f07876fa5321c6e60bee7b5c2648203c9108`.

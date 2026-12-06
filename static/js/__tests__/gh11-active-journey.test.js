@@ -58,9 +58,10 @@ test('real explicit Start establishes the synthetic baseline and an unmocked LIV
  expect(runtime.startLive).toHaveBeenCalledTimes(1);expect(calls.persistActiveRoute).toHaveBeenCalledTimes(1);
  expect(selected().id).toBe('synthetic-authorized-baseline');expect(guard.current(guard.capture())).toBe(true);
 });
-test.each(['primary','forged_permission','saved_restore','missing_leg_evidence','changed_rules'])('GH11 %s cannot start or reroute over the active journey',kind=>{
+test.each(['primary','forged_permission','regional_forged_permission','saved_restore','missing_leg_evidence','changed_rules'])('GH11 %s cannot start or reroute over the active journey',kind=>{
  const candidate=preview();
  if(kind==='forged_permission')candidate.navigation_allowed=true;
+ if(kind==='regional_forged_permission'){candidate.navigation_allowed=true;candidate.automatic_selection_allowed=true;candidate.routing_context.scope='PINNED_OSM_SNAPSHOT_RECORDS_ONLY';candidate.avoidance_assessment.claim='PINNED_OSM_SNAPSHOT_RECORDS_ONLY';}
  if(kind==='saved_restore')candidate.navigation_resume_requires_fresh_gps=true;
  if(kind==='missing_leg_evidence')delete candidate.leg_geometry_ranges;
  if(kind==='changed_rules')candidate.avoidance_assessment.requirements=[];
