@@ -13,7 +13,6 @@ from flask import jsonify, request
 
 from prototypes.graphhopper11.isolated_app import LocalJavaBridge, digest
 from prototypes.graphhopper11.regional_preview import RegionalSnapshotPreview
-from voyagr.services.routing.gh11_preview import install_regional_preview
 
 
 def read_json(path):
@@ -182,6 +181,8 @@ def load_app():
     app.instance_path = '/state/instance'
     app.secret_key = os.urandom(32)
     install_guard(app, region, password)
+    # Keep the pure boundary helpers independent of full-web dependencies.
+    from voyagr.services.routing.gh11_preview import install_regional_preview
     install_regional_preview(app, region, isolated=True)
     app.extensions['gh11_phone_region'] = region
     return app
