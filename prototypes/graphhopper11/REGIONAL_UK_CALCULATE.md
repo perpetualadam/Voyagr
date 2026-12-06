@@ -91,3 +91,13 @@ Prepared on main base `43e666c0119d4d44ce9c6673377a614774ca24d7`:
 - Workflow YAML and diff checks passed; native/browser budgets preserved.
 
 These are local results for the prepared files, not hosted CI for a committed PR.
+
+
+## Dedicated phone package preparation
+
+The separate [phone package](container/phone/README.md) now packages this actual
+UK-page flow with an operator-only authenticated Unix-socket entrypoint and a
+network-disabled synthetic socket/Chromium smoke test. This is local preparation;
+it does not start a VPS service, refresh old evidence or close physical-phone
+acceptance. A separately approved version-pinned stage/preflight/start remains
+required after the package change is committed and CI has passed.

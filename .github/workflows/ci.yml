@@ -136,6 +136,7 @@ jobs:
           tests/test_gh11_camera_association.py
           tests/test_gh11_crossing_association.py
           tests/test_gh11_route_handler.py
+          tests/test_gh11_phone_package.py
           tests/test_route_fuel_pricing.py
           tests/test_weekly_fuel_prices.py
           tests/test_fuel_poi_search.py
