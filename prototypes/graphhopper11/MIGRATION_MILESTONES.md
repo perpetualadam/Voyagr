@@ -1,9 +1,13 @@
 # GH11.1 migration milestones
 
-Updated: 2026-12-05. Overall: **NO-GO for production migration**.
-Work continues on PR #551; it is open and unmerged. UK production and GH8 remain
-unchanged. Each milestone requires recorded evidence; a green test alone does
-not establish physical-phone behaviour or production readiness.
+Updated: 2026-12-06. Overall: **NO-GO for production migration**.
+PR #551 merged as `96cae98fb652660f3719b4bf7a844bd70566408e`.
+The 2026-12-05 header recorded it as open and unmerged; that was the status
+before integration. This status correction does not change the original seven
+milestones, recorded acceptance evidence or tested revisions. No production
+deployment is established by the merge; UK production and GH8 changes are not
+authorized here. Each milestone requires recorded evidence; a green test alone
+does not establish physical-phone behaviour or production readiness.
 
 ## Delivery scope correction — 26 November 2026
 

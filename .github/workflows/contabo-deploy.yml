@@ -1,7 +1,8 @@
 name: Deploy to Contabo
 
 # Production runs on a Contabo VPS — GitHub Actions does not deploy there automatically.
-# This workflow runs after CI on main and prints the SSH deploy steps for the operator.
+# This notification-only workflow runs on pushes to main or manual dispatch.
+# It does not wait for CI; it only prints the SSH deploy steps for the operator.
 
 on:
   push:
