@@ -312,13 +312,15 @@
     function inspectionRefusals(route) {
         var result={};
         var context=route && route.routing_context;
-        var preview=context && context.scope==='selected_fixture_graph_checks_only' ||
+        var regional=context && context.scope==='PINNED_OSM_SNAPSHOT_RECORDS_ONLY' ||
+            route && route.avoidance_assessment && route.avoidance_assessment.claim==='PINNED_OSM_SNAPSHOT_RECORDS_ONLY';
+        var preview=regional || context && context.scope==='selected_fixture_graph_checks_only' ||
             route && route.avoidance_assessment && route.avoidance_assessment.claim==='selected_fixture_graph_checks_only';
         if(preview || route && route.navigation_allowed===false)result.navigation_allowed=false;
         if(preview || route && route.automatic_selection_allowed===false)result.automatic_selection_allowed=false;
         if(preview){
             result.routing_context=JSON.parse(JSON.stringify(context || {scope:'selected_fixture_graph_checks_only'}));
-            result.routing_context.scope='selected_fixture_graph_checks_only';
+            result.routing_context.scope=regional?'PINNED_OSM_SNAPSHOT_RECORDS_ONLY':'selected_fixture_graph_checks_only';
             if(typeof route.source==='string')result.source=route.source;
         }
         return result;

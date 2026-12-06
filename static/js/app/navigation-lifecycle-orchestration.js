@@ -537,8 +537,8 @@
         // An incoming refusal cannot be replaced with another option's authority
         // during selection merge, including an otherwise valid active-route redraw.
         if (routeData && ((getRouteInProgress() && routeData.navigation_allowed===false) ||
-            (routeData.routing_context && routeData.routing_context.scope==='selected_fixture_graph_checks_only') ||
-            (routeData.avoidance_assessment && routeData.avoidance_assessment.claim==='selected_fixture_graph_checks_only'))) {
+            (routeData.routing_context && ['selected_fixture_graph_checks_only','PINNED_OSM_SNAPSHOT_RECORDS_ONLY'].includes(routeData.routing_context.scope)) ||
+            (routeData.avoidance_assessment && ['selected_fixture_graph_checks_only','PINNED_OSM_SNAPSHOT_RECORDS_ONLY'].includes(routeData.avoidance_assessment.claim)))) {
             return refuse('This route is preview only. Navigation was not changed.');
         }
         const manualGuidance=!!(intentOwner && intentOwner.userGuidanceStartPermitted && intentOwner.userGuidanceStartPermitted(routeData));

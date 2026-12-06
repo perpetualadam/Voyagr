@@ -179,6 +179,11 @@ class RegionalSnapshotPreview:
                 result['request_binding'] = reference['request_binding']
                 result['navigation_allowed'] = False
                 result['app_preview'] = app_preview(result)
+                result['app_preview']['region_scope'] = copy.deepcopy(result['region_scope'])
+                for route in result['app_preview']['routes']:
+                    route['routing_context']['scope'] = 'PINNED_OSM_SNAPSHOT_RECORDS_ONLY'
+                    route['routing_context']['region_scope'] = copy.deepcopy(result['region_scope'])
+                    route['avoidance_assessment']['claim'] = 'PINNED_OSM_SNAPSHOT_RECORDS_ONLY'
                 return result
         finally:
             self._lock.release()
