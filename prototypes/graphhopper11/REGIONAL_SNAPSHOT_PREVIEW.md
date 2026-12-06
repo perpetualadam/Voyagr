@@ -125,3 +125,24 @@ are unchanged. This is a finite small-region budget, not general country support
 Real retained source eligibility, complete observed import and native camera
 association remain pending owner evidence. No production or navigation authority
 is introduced.
+
+### Closed-way edge association
+
+The complete base-edge matcher enumerates every occurrence of both endpoints
+in each source way. It accepts only one exact ordered source interval across all
+ways, in either direction. A closing endpoint shared by source indices 0 and N
+can therefore match the segment ending at N. Multiple exact intervals on the
+same way, overlapping way candidates, wrong way identifiers and altered
+geometry still refuse.
+
+Owner evidence isolated edge 148 on source way 900717810 among 88 base edges.
+Its endpoint occurs at indices 0 and 16; the closing interval starts at 15.
+The earlier first-occurrence lookup missed this interval. No other inventory
+edge was unmatched in that diagnostic.
+
+Retained import receipts keep their original builder identity. A separate
+read-only diagnostic may run the new inventory matcher on a freshly captured
+report from that original bridge/context. It must verify the original graph
+and source before and after, preserve the original receipt and report the
+candidate matcher hash separately. This diagnostic alone does not approve a
+new serving context, camera association, routing or navigation.
