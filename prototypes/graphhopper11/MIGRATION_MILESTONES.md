@@ -808,6 +808,17 @@ country cache bypass. Chromium regression uses small synthetic graphs only. Owne
 UK browser staging/acceptance remains pending; this adds no new milestone and
 closes neither broad Milestone 3 nor general Milestone 4 coverage.
 
+## Bounded snapshot regional execution — 5 December 2026
+
+The owner chose pinned OSM camera records, refusing unresolved associations.
+[REGIONAL_SNAPSHOT_PREVIEW.md](REGIONAL_SNAPSHOT_PREVIEW.md) implements new two-point
+journeys within a completely observed small snapshot graph rather than requiring
+the seed's exact visits. Full-graph containment, all source camera associations,
+operator validity, every candidate validator and fresh restoration are required.
+This is a working bounded Milestones 3/4 slice. The retained country graph still
+lacks the required complete regional import/inventory; real-region adoption and
+full app/network integration remain pending. Existing registered previews,
+navigation and production are unchanged.
 
 ## Selected country-graph Pixel 6 checkpoint — 5 December 2026
 
