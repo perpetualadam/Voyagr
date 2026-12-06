@@ -413,3 +413,30 @@ def test_snapshot_serialization_preserves_objects_independent_of_xml_formatting(
     assert export.pack(export.parse(first)) == export.pack(export.parse(second))
     with pytest.raises(export.ExportRefused,match='xml_object_text_unsupported'):
         export.parse(b'<osm version="0.6"><node id="1">discarded text</node></osm>')
+
+
+@pytest.mark.parametrize('unknown_camera', [False, True])
+def test_two_bounds_screen_preserves_full_camera_inventory(tmp_path, unknown_camera):
+    path = tmp_path / 'source.osm'
+    raw = RAW
+    if unknown_camera:
+        raw = raw.replace(b'</osm>', b'<node id="999" lat="0.1" lon="0.1"><tag k="highway" v="speed_camera"/></node></osm>')
+    path.write_bytes(raw)
+    selection = [-.0001,-.0001,.0015,.0011]
+    inner = [0,0,.001,.001]
+    receipt = tmp_path / 'export.json'
+    receipt.write_text(json.dumps(dict(schema=1, status='RETAINED_REGION_EXPORT',
+        source_sha256=hashlib.sha256(raw).hexdigest(), parent_sha256='b'*64,
+        requested_bounds=selection, parent_revalidated=True,
+        relevant_parent_reference_closure=True,
+        initial_selection='simple_one_pass_then_verified_full_reference_completion')))
+    result = export.screen(path, selection, route_bounds=inner, export_receipt=receipt,
+        export_receipt_sha256=hashlib.sha256(receipt.read_bytes()).hexdigest())
+    assert result['search_geometry_inside_requested_bounds'] is False
+    assert result['source_camera_records'] == (2 if unknown_camera else 1)
+    if unknown_camera:
+        assert result['reason'] == 'source_camera_records_unresolved'
+        assert result['source_contract'] == 'BLOCKED'
+    else:
+        assert result['source_contract'] == 'PASS_SOURCE_ONLY'
+        assert result['export_evidence']['selection_bounds'] == selection

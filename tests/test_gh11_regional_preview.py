@@ -253,3 +253,31 @@ def test_real_regional_http_calculation_and_fresh_restoration(region):
     assert restored.status_code == 200
     assert restored.get_json()['plan_reference'] == first['plan_reference']
     assert restored.get_json()['candidates'][0]['directed_edge_keys'] == first['candidates'][0]['directed_edge_keys']
+
+
+def test_two_bounds_real_native_route_and_fresh_restore(observed, tmp_path):
+    import hashlib
+    import json
+    receipt = tmp_path / 'export.json'
+    receipt.write_text(json.dumps(dict(schema=1, status='RETAINED_REGION_EXPORT',
+        source_sha256=observed.manifest['source_version'], parent_sha256='b'*64,
+        requested_bounds=BOUNDS, parent_revalidated=True,
+        relevant_parent_reference_closure=True,
+        initial_selection='simple_one_pass_then_verified_full_reference_completion')))
+    sha = hashlib.sha256(receipt.read_bytes()).hexdigest()
+    inner = [-.001, .000005, .021, .004]
+    region = RegionalSnapshotPreview(observed, bounds=BOUNDS, route_bounds=inner,
+        export_receipt=receipt, export_receipt_sha256=sha,
+        observed_at_epoch=100, valid_until_epoch=200, isolated=True, clock=lambda: 150)
+    request = body(start='0.00001,0', end='0.00001,0.02')
+    result = region.calculate(request, region.versions)
+    assert result['success'] is True and result['navigation_allowed'] is False
+    assert result['region_scope']['route_bounds'] == inner
+    assert any(p[1] < inner[1] for row in region._inventory for p in row['geometry'])
+    assert region.restore(result['plan_reference'])['plan_reference'] == result['plan_reference']
+    outside = body(start='0.006,0.01')
+    with pytest.raises(Refused, match='request_outside_scope'):
+        region.calculate(outside, region.versions)
+    receipt.write_text(receipt.read_text() + ' ')
+    with pytest.raises(Refused, match='export_evidence_invalid'):
+        region.restore(result['plan_reference'])

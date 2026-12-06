@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 
 from prototypes.graphhopper11 import surface_policy as source
 from prototypes.graphhopper11.surface_routing import (
-    SurfaceContext, _point, _line, _position, identity,
+    SurfaceContext, _point, _line, _position, identity, MAX_WAYS,
 )
 
 ROAD_TYPES = frozenset(('motorway', 'motorway_link', 'trunk', 'trunk_link',
@@ -73,7 +73,7 @@ def source_memberships(snapshot):
             refs = tuple(_id(child.get('ref')) for child in element.findall('nd'))
             # A simple closed way repeats its first node exactly once at the end.
             unique_refs = refs[:-1] if len(refs) >= 4 and refs[0] == refs[-1] else refs
-            if item_id in ways or len(ways) >= 64 or len(refs) < 2 or len(set(unique_refs)) != len(unique_refs):
+            if item_id in ways or len(ways) >= MAX_WAYS or len(refs) < 2 or len(set(unique_refs)) != len(unique_refs):
                 raise source.SurfaceRefused('crossing_source_ways')
             ways[item_id] = {'refs': refs, 'tags': tags}
         elif element.tag == 'relation':

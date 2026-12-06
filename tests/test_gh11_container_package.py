@@ -69,3 +69,34 @@ def test_registry_conflicts_abort_before_staging(fault):
     if fault=='association': second['associations'][0]['points']=[[1,1],[2,2]]
     if fault=='case': second['cases'][0]['id']='first'
     with pytest.raises(ValueError): merge_registry(first,second)
+
+
+def test_packaged_python_imports_include_transitive_regional_dependencies(tmp_path):
+    """Exercise imports from the Docker COPY set, excluding the repo checkout."""
+    import os
+    import shlex
+    import shutil
+    import subprocess
+    import sys
+    root = Path(__file__).resolve().parents[1]
+    dockerfile = root / 'prototypes/graphhopper11/container/Dockerfile'
+    app = tmp_path / 'app'
+    for line in dockerfile.read_text().splitlines():
+        words = shlex.split(line)
+        if not words or words[0] != 'COPY' or any(w.startswith('--from=') for w in words):
+            continue
+        entries = [w for w in words[1:] if not w.startswith('--')]
+        destination = app / entries[-1].removeprefix('/app/')
+        for name in entries[:-1]:
+            if name.endswith('.py'):
+                destination.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(root / name, destination / Path(name).name)
+    script = """
+from pathlib import Path
+from prototypes.graphhopper11 import isolated_app, regional_preview, regional_bounds, refusal
+for module in (isolated_app, regional_preview, regional_bounds, refusal):
+    assert Path(module.__file__).is_relative_to(Path.cwd()), module.__file__
+assert isolated_app.Refused is refusal.Refused
+"""
+    subprocess.run([sys.executable, '-c', script], cwd=app, check=True,
+                   env={**os.environ, 'PYTHONPATH': str(app)}, capture_output=True, text=True)

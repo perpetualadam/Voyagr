@@ -279,14 +279,22 @@ def run(command, directory, timeout):
         (Path(directory)/'last-process.json').write_text(json.dumps(diagnostic, sort_keys=True))
 
 
-def screen(path, bounds):
+def screen(path, bounds, *, route_bounds=None, export_receipt=None, export_receipt_sha256=None):
     from prototypes.graphhopper11 import camera_association, crossing_association, surface_policy, surface_routing
     from prototypes.graphhopper11.surface_routing import source_geometry
-    modules = (camera_association, crossing_association, surface_policy, surface_routing)
+    from prototypes.graphhopper11 import regional_bounds
+    from prototypes.graphhopper11.refusal import Refused
+    modules = (camera_association, crossing_association, surface_policy, surface_routing, regional_bounds)
     validators = {module.__name__:identity(module.__file__)['sha256'] for module in modules}
     result = dict(source_validator_sha256=validators, source_contract='BLOCKED', reason=None, source_camera_records=None,
                   unresolved_source_camera_records=None, search_geometry_inside_requested_bounds=False)
     try:
+        evidence = None
+        if route_bounds is not None:
+            evidence = regional_bounds.export_evidence(export_receipt, export_receipt_sha256,
+                identity(path)['sha256'], bounds, route_bounds)
+        elif export_receipt is not None or export_receipt_sha256 is not None:
+            raise Refused('regional_export_evidence_invalid')
         snapshot = surface_policy.load_source(path, identity(path)['sha256'])
         rows, signals = camera_association.source_relations(snapshot)
         geometry = source_geometry(snapshot)
@@ -307,7 +315,9 @@ def screen(path, bounds):
             unresolved_source_camera_records=unresolved, ordinary_signal_count=len(signals),
             search_geometry_inside_requested_bounds=inside,
             source_camera_categories=sorted({row['category'] for row in rows if row['category'] is not None}))
-        if not inside:
+        if evidence is not None:
+            result.update(export_evidence=evidence, route_bounds=route_bounds)
+        if not inside and evidence is None:
             result['reason'] = 'complete_way_geometry_crosses_requested_region'
         elif unresolved:
             result['reason'] = 'source_camera_records_unresolved'
@@ -317,7 +327,11 @@ def screen(path, bounds):
             result['reason'] = 'native_way_identifier_budget'
         else:
             result.update(source_contract='PASS_SOURCE_ONLY', reason=None)
-    except (surface_policy.SurfaceRefused, ExportRefused) as error:
+        if evidence is not None:
+            if regional_bounds.export_evidence(export_receipt, export_receipt_sha256,
+                    snapshot.source_version, bounds, route_bounds) != evidence:
+                raise Refused('regional_export_evidence_invalid')
+    except (surface_policy.SurfaceRefused, ExportRefused, Refused) as error:
         result['reason'] = str(error)
     if {module.__name__:identity(module.__file__)['sha256'] for module in modules} != validators:
         raise ExportRefused('source_validator_changed')

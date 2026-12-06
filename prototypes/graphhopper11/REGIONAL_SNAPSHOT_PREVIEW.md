@@ -91,3 +91,37 @@ native/source inventory within the declared search region. Unknown associations
 must remain refusals. Do not adopt or edit the existing country graph, start a
 service, or imply fresh physical-camera coverage from the synthetic acceptance.
 No VPS import command or new-region deployment is part of this change.
+
+## Separate extract and permitted route bounds
+
+The explicit Python factory also accepts `route_bounds`, `export_receipt` and
+`export_receipt_sha256`. With these supplied, `bounds` identifies the original
+export selection rectangle; `route_bounds` must be strictly inside it. The receipt
+is operator-pinned local evidence from the retained exporter, not a signed
+third-party certificate. Its exact digest, original bounds, source hash,
+parent hash and completed parent/reference closure are checked. The file is
+rechecked for each context verification, and both rectangles and receipt identity
+are bound into policy versions and saved references.
+
+Complete source ways and observed base edges may extend outside the selection
+rectangle. They are retained and validated; no edge or camera is filtered by
+the inner box. Any unresolved camera record still refuses the context.
+The original one-box factory behavior remains available when no receipt or
+inner box is provided.
+
+Requested endpoints must lie inside the permitted box. After the existing native,
+source, exclusion and query-graph checks, every candidate's full geometry must
+remain inside it. Query traversal intervals are rebound to that geometry, and
+the two snapped endpoint indices must cover its first and last points. One
+outside candidate refuses the whole result, including a route which leaves and
+re-enters with both endpoints inside. Restore repeats calculation and these
+checks. A refusal does not prove there is no possible inside route.
+
+The common bounded crossing/geometry readers now share a 128-way ceiling.
+Source nodes, way-node references and observed geometry points remain capped at
+4096; native edges remain capped at 512. Other relation/camera and export limits
+are unchanged. This is a finite small-region budget, not general country support.
+
+Real retained source eligibility, complete observed import and native camera
+association remain pending owner evidence. No production or navigation authority
+is introduced.
