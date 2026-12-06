@@ -171,3 +171,16 @@ export stops a second launch. Run it once and use the printed file paths after
 reconnecting. Earlier failed directories and all graphs/previews remain untouched.
 UK-scale success remains pending; splitting commands does not guarantee that the
 source fits the unchanged overall budget or passes source assessment.
+
+### Closed source ways
+
+The retained VPS source `5cf187410a9da4b68f1076945a0866cc51486cff676a438f88d0103de94e46f3`
+contains closed service way 900717810. Membership and source geometry readers accept
+one terminal repeat of the first node/point with at least three distinct vertices.
+Other repeated references/points and degenerate loops still refuse. Ordered geometry
+is preserved; ambiguous downstream interval associations still refuse.
+
+Reassessment reads this retained file with its exact checksum and original bounds;
+it does not repeat extraction, expand bounds, import a graph or activate routing.
+Nine ways were observed outside the original box, so closure support alone does not
+establish an eligible regional source.

@@ -489,3 +489,31 @@ public class CrossingPostcheck {
         text=True,capture_output=True,timeout=90)
     assert result.returncode==0,result.stdout+result.stderr
     assert 'PASS_CROSSING_NATIVE_POSTCHECK directions=2 navigation=DISABLED' in result.stdout
+
+
+def test_simple_closed_road_preserves_crossing_membership(tmp_path):
+    raw = RAW.replace(b'<nd ref="1"/><nd ref="3"/><nd ref="2"/>',
+                      b'<nd ref="1"/><nd ref="3"/><nd ref="2"/><nd ref="1"/>', 1)
+    assert source_memberships(snapshot(tmp_path, raw)) == source_memberships(snapshot(tmp_path))
+    from prototypes.graphhopper11.surface_routing import source_geometry
+    points = source_geometry(snapshot(tmp_path, raw))[10]
+    assert len(points) == 4 and points[0] == points[-1]
+
+
+@pytest.mark.parametrize('refs', [
+    [1, 1], [1, 2, 1], [1, 3, 3, 2, 1],
+    [1, 3, 1, 2], [1, 3, 2, 1, 1], [1],
+])
+def test_non_simple_or_degenerate_way_still_refuses(tmp_path, refs):
+    replacement = b''.join(('<nd ref="%s"/>' % ref).encode() for ref in refs)
+    raw = RAW.replace(b'<nd ref="1"/><nd ref="3"/><nd ref="2"/>', replacement, 1)
+    with pytest.raises(source.SurfaceRefused, match='crossing_source_ways'):
+        source_memberships(snapshot(tmp_path, raw))
+
+@pytest.mark.parametrize('refs', [[1, 1], [1, 2, 1], [1, 3, 3, 2, 1], [1, 3, 1, 2], [1, 3, 2, 1, 1]])
+def test_geometry_reader_rejects_non_simple_repeats(tmp_path, refs):
+    from prototypes.graphhopper11.surface_routing import source_geometry
+    replacement = b''.join(('<nd ref="%s"/>' % ref).encode() for ref in refs)
+    raw = RAW.replace(b'<nd ref="1"/><nd ref="3"/><nd ref="2"/>', replacement, 1)
+    with pytest.raises(source.SurfaceRefused, match='surface_source_geometry_unverified'):
+        source_geometry(snapshot(tmp_path, raw))
