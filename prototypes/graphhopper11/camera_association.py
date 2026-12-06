@@ -28,6 +28,12 @@ def _conditional(tags):
     return any('conditional' in key.split(':') or key.startswith('enforcement:') for key in tags)
 
 
+def _camera_marker(tags):
+    """Recognized hints must remain visible even when their form is unsupported."""
+    return (tags.get('highway') == 'speed_camera' or tags.get('type') == 'enforcement'
+            or any(key.split(':')[0] == 'enforcement' for key in tags))
+
+
 def source_relations(snapshot):
     """Source-only role observations, with the existing strict XML/ID budgets."""
     _verify_code()
@@ -42,7 +48,7 @@ def source_relations(snapshot):
     rows, covered, signal_devices = [], set(), set()
     for relation in root.findall('relation'):
         tags = source._element_tags(relation)
-        if tags.get('type') != 'enforcement' and not any(key.split(':')[0] == 'enforcement' for key in tags):
+        if not _camera_marker(tags):
             continue
         roles = {}
         for member in relation.findall('member'):
@@ -96,9 +102,16 @@ def source_relations(snapshot):
                                 _to=_point([float(nodes[end].get('lon')), float(nodes[end].get('lat'))]))
         row['reason'] = reason
         rows.append(row)
+    for way_id, way in sorted(ways.items()):
+        if _camera_marker(way['tags']):
+            rows.append({'osm_way_id': way_id, 'device_node_ids': [], 'category': None,
+                         'status': 'UNVERIFIED', 'reason': 'camera_way_marker_unsupported',
+                         'raw_tags_identity': identity(way['tags'])})
     for node_id, node in sorted(nodes.items()):
         tags = source._element_tags(node)
-        if node_id not in covered and (tags.get('highway') == 'speed_camera' or any(key.split(':')[0] == 'enforcement' for key in tags)):
+        # A supported relation can cover an ordinary camera node, but it cannot
+        # explain an unsupported node-level enforcement object.
+        if (node_id not in covered and _camera_marker(tags)) or tags.get('type') == 'enforcement':
             rows.append({'device_node_ids': [node_id], 'category': None, 'status': 'UNVERIFIED',
                          'reason': 'camera_explicit_relation_required'})
     if len(rows) > 64:

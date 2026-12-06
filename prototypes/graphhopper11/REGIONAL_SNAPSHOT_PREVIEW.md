@@ -184,3 +184,24 @@ validity was 1796521046 through (exclusive) 1796524646; this document does not
 extend it or establish present freshness. Physical camera coverage and
 completeness beyond the pinned input remain unverified. Navigation, automatic
 selection and production migration remain disabled.
+
+## Shared camera-marker inventory
+
+Source screening and regional serving now use the same bounded source inventory
+from camera_association.source_relations. Unsupported way markers, node-level
+enforcement objects and otherwise unsupported camera-marked relations become
+UNVERIFIED rows. A valid camera relation elsewhere in the snapshot does not hide
+them; the regional factory refuses any unresolved row, including records outside
+the inner permitted route rectangle.
+
+Each unsupported source object is counted once even when it carries several
+marker tags. The 64-observation limit remains enforced. Ordinary traffic signals
+remain separate, and supported relation-role/directed-edge association is unchanged.
+
+This closes the serving-factory marker-enumeration gap identified by the
+post-merge audit. Nine regressions reproduced the omission on main before the
+fix, including six native factory cases. It does not expand physical coverage,
+navigation authority, permitted bounds or source freshness. The owner acceptance
+above remains evidence for its original tested revision. Updated runtime code
+requires a fresh version-bound manifest and revalidation; old evidence or saved
+references must not be silently rebound.

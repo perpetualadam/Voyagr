@@ -440,3 +440,25 @@ def test_two_bounds_screen_preserves_full_camera_inventory(tmp_path, unknown_cam
     else:
         assert result['source_contract'] == 'PASS_SOURCE_ONLY'
         assert result['export_evidence']['selection_bounds'] == selection
+
+
+@pytest.mark.parametrize('kind', ['way', 'node', 'relation'])
+def test_screen_and_associator_share_one_marker_inventory(tmp_path, kind):
+    import xml.etree.ElementTree as ET
+    from prototypes.graphhopper11 import camera_association, surface_policy
+    tree = ET.fromstring(RAW)
+    if kind == 'way':
+        marker = tree.find('./way[@id="20"]')
+    else:
+        marker = ET.SubElement(tree, kind, id='999',
+            **(dict(lat='0.00002', lon='0.001') if kind == 'node' else {}))
+    # Multiple hints on one unsupported object still produce just one row.
+    ET.SubElement(marker, 'tag', k='type', v='enforcement')
+    ET.SubElement(marker, 'tag', k='enforcement', v='unsupported')
+    path = tmp_path / 'source.osm'
+    path.write_bytes(ET.tostring(tree))
+    rows, _ = camera_association.source_relations(surface_policy.load_source(path, export.identity(path)['sha256']))
+    report = export.screen(path, BOUNDS)
+    assert len(rows) == report['source_camera_records'] == 2
+    assert report['unresolved_source_camera_records'] == 1
+    assert report['reason'] == 'source_camera_records_unresolved'
