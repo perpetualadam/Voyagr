@@ -122,6 +122,65 @@ Source nodes, way-node references and observed geometry points remain capped at
 4096; native edges remain capped at 512. Other relation/camera and export limits
 are unchanged. This is a finite small-region budget, not general country support.
 
-Real retained source eligibility, complete observed import and native camera
-association remain pending owner evidence. No production or navigation authority
+The bounded Ecclesfield source, observed import and native camera association
+passed owner checks below. Broader regional coverage remains unverified. No production or navigation authority
 is introduced.
+
+### Closed-way edge association
+
+The complete base-edge matcher enumerates every occurrence of both endpoints
+in each source way. It accepts only one exact ordered source interval across all
+ways, in either direction. A closing endpoint shared by source indices 0 and N
+can therefore match the segment ending at N. Multiple exact intervals on the
+same way, overlapping way candidates, wrong way identifiers and altered
+geometry still refuse.
+
+Owner evidence isolated edge 148 on source way 900717810 among 88 base edges.
+Its endpoint occurs at indices 0 and 16; the closing interval starts at 15.
+The earlier first-occurrence lookup missed this interval. No other inventory
+edge was unmatched in that diagnostic.
+
+Retained import receipts keep their original builder identity. A separate
+read-only diagnostic may run the new inventory matcher on a freshly captured
+report from that original bridge/context. It must verify the original graph
+and source before and after, preserve the original receipt and report the
+candidate matcher hash separately. This diagnostic alone does not approve a
+new serving context, camera association, routing or navigation.
+
+
+## Owner VPS acceptance — 6 December 2026
+
+Code 21af96470c2ea8b9ff2e596ecddc721fd1dac410; pinned OSM snapshot scope only.
+Source SHA256: 4f17e16f34b5899e8b6364170150112015deff9791dfba9a292713fd54af7567.
+Export receipt SHA256: e41cc4dd316fd10d29be9b693437b7afd7edc1a031eac75a5853cb71e269fc00.
+Graph version: d91fa04cca0f557a78c9d67f8232aa2fd4048353da73163d778e260b05c51fca.
+Inventory identity: 001d2c01446da3e1b099bda5639d065145a8e55e5c9e69ebde6bc7081036f569.
+
+The fresh disposable import/context check passed in 15.414 s:
+all 88 base edges matched source geometry. Speed-camera relations 15486512
+and 15486513 matched directed keys 93 and 92 respectively, using explicit
+relation roles. The new import receipt binds the corrected builder; previous
+graphs and receipts were preserved.
+
+Retained artifacts:
+- /opt/voyagr-gh11-region-camera-check-7yWJlgV2/outputs/result.json
+- /opt/voyagr-gh11-route-restore-check-GO3VoiP1/outputs/result.json
+
+The subsequent retained-graph check passed in 60.124 s. Forward calculation
+took 16.552 s, fresh restoration 17.088 s, and reverse calculation 17.301 s.
+Each returned one 0.310156 km candidate with zero forbidden traversals.
+Restored candidate keys were equivalent. Both camera keys were excluded.
+An outside-area request was refused. Source/graph and original validity were
+rechecked, with no import, listener or running service replacement.
+
+Selection bounds: [-1.4685, 53.4500, -1.4590, 53.4600].
+Permitted route bounds: [-1.4655, 53.4530, -1.4625, 53.4570].
+The tested endpoints were [53.4536255, -1.4640162] and
+[53.4561249, -1.4640314] in latitude/longitude order.
+
+These are bounded in-container checks on one endpoint pair, not broad regional
+journey, phone, TLS, capacity or production acceptance. The recorded context
+validity was 1796521046 through (exclusive) 1796524646; this document does not
+extend it or establish present freshness. Physical camera coverage and
+completeness beyond the pinned input remain unverified. Navigation, automatic
+selection and production migration remain disabled.

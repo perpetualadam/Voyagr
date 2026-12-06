@@ -144,11 +144,19 @@ class SurfaceContext:
             if len(shape)<2:raise surface.SurfaceRefused('surface_edge_geometry_unverified')
             matches=[]
             for way,points in self.ways.items():
-                if shape[0] not in points or shape[-1] not in points:continue
-                start,end=points.index(shape[0]),points.index(shape[-1])
-                part=points[start:end+1] if start<end else tuple(reversed(points[end:start+1]))
-                if _line(part)==shape:matches.append(way)
-            if matches!=[row['osm_way_id']]:
+                starts = [i for i, point in enumerate(points) if point == shape[0]]
+                ends = [i for i, point in enumerate(points) if point == shape[-1]]
+                for start in starts:
+                    for end in ends:
+                        if start == end:
+                            continue
+                        part = points[start:end+1] if start < end else tuple(reversed(points[end:start+1]))
+                        if _line(part) == shape:
+                            matches.append((way, start, end))
+            # Count exact source intervals, including multiple intervals on one
+            # way. Repeated closing nodes must not select the first occurrence
+            # implicitly, and ambiguous matches must still refuse.
+            if len(matches) != 1 or matches[0][0] != row['osm_way_id']:
                 raise surface.SurfaceRefused('surface_edge_association_unverified')
             if row['osm_way_id'] in self.allowed:
                 source=self.snapshot._classify_way(row['osm_way_id'])
