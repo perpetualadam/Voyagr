@@ -235,3 +235,69 @@ def test_internal_grade_context_is_not_hidden_by_plain_way_tags(tmp_path):
     def grade(tree):ET.SubElement(tree.find('./node[@id="3"]'),'tag',k='layer',v='1')
     row=camera.source_relations(snapshot(tmp_path,edited(grade)))[0][0]
     assert row['status']=='UNVERIFIED' and row['reason']=='camera_interval_node_context_unsupported'
+
+
+@pytest.mark.parametrize('kind', ['way', 'node', 'relation'])
+def test_unsupported_marker_is_not_hidden_by_valid_camera_relations(tmp_path, kind):
+    tree = ET.fromstring(camera_source())
+    tree.remove(tree.find('./node[@id="92"]'))
+    if kind == 'way':
+        ET.SubElement(tree.find('./way[@id="11"]'), 'tag', k='enforcement', v='maxspeed')
+    elif kind == 'node':
+        marker = ET.SubElement(tree, 'node', id='999', lat='0.008', lon='0.01')
+        ET.SubElement(marker, 'tag', k='type', v='enforcement')
+    else:
+        marker = ET.SubElement(tree, 'relation', id='999')
+        ET.SubElement(marker, 'tag', k='highway', v='speed_camera')
+    rows, _ = camera.source_relations(snapshot(tmp_path, ET.tostring(tree)))
+    assert len(rows) == 4
+    assert sum(row['status'] == 'SOURCE_EXPLICIT_ENFORCEMENT_ROLES' for row in rows) == 3
+    assert sum(row['status'] == 'UNVERIFIED' for row in rows) == 1
+
+
+@pytest.mark.parametrize('kind,tags', [
+    ('way', {'highway':'speed_camera'}), ('way', {'type':'enforcement'}),
+    ('way', {'enforcement:maxspeed':'yes'}), ('node', {'type':'enforcement'}),
+    ('relation', {'highway':'speed_camera'}),
+])
+def test_all_unsupported_hint_forms_are_unverified(tmp_path, kind, tags):
+    tree = ET.fromstring(camera_source())
+    tree.remove(tree.find('./node[@id="92"]'))
+    if kind == 'way':
+        marker = tree.find('./way[@id="11"]')
+        for tag in marker.findall('tag'):
+            if tag.get('k') in tags:
+                marker.remove(tag)
+    else:
+        marker = ET.SubElement(tree, kind, id='999',
+            **(dict(lat='0.008', lon='0.01') if kind == 'node' else {}))
+    for key, value in tags.items():
+        ET.SubElement(marker, 'tag', k=key, v=value)
+    rows, _ = camera.source_relations(snapshot(tmp_path, ET.tostring(tree)))
+    assert len(rows) == 4
+    assert sum(row['status'] == 'UNVERIFIED' for row in rows) == 1
+
+
+def test_relation_coverage_does_not_hide_node_enforcement_type(tmp_path):
+    tree = ET.fromstring(camera_source())
+    tree.remove(tree.find('./node[@id="92"]'))
+    ET.SubElement(tree.find('./node[@id="90"]'), 'tag', k='type', v='enforcement')
+    rows, _ = camera.source_relations(snapshot(tmp_path, ET.tostring(tree)))
+    assert len(rows) == 4
+    assert rows[-1]['status'] == 'UNVERIFIED'
+    assert rows[-1]['device_node_ids'] == [90]
+
+
+@pytest.mark.parametrize('extra_nodes,accepted', [(61,True), (62,False)])
+def test_unknown_marker_rows_preserve_observation_budget(tmp_path, extra_nodes, accepted):
+    tree = ET.fromstring(camera_source())
+    tree.remove(tree.find('./node[@id="92"]'))
+    for index in range(extra_nodes):
+        marker = ET.SubElement(tree, 'node', id=str(1000+index), lat='0.008', lon='0.01')
+        ET.SubElement(marker, 'tag', k='type', v='enforcement')
+    snap = snapshot(tmp_path, ET.tostring(tree))
+    if accepted:
+        assert len(camera.source_relations(snap)[0]) == 64
+    else:
+        with pytest.raises(source.SurfaceRefused, match='camera_observation_limits'):
+            camera.source_relations(snap)

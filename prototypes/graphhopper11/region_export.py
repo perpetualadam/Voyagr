@@ -298,20 +298,13 @@ def screen(path, bounds, *, route_bounds=None, export_receipt=None, export_recei
         snapshot = surface_policy.load_source(path, identity(path)['sha256'])
         rows, signals = camera_association.source_relations(snapshot)
         geometry = source_geometry(snapshot)
-        # Unsupported way-level camera markers must not disappear through the
-        # node/relation-specific association parser.
+        # One shared source inventory also feeds the serving factory. Unknown
+        # markers are UNVERIFIED rows, not a separate screen-only count.
         objects = parse(path.read_bytes())
-        unsupported_ways = sum((item.tag == 'way' and (tags(item).get('highway') == 'speed_camera'
-            or tags(item).get('type') == 'enforcement'
-            or any(key.split(':')[0] == 'enforcement' for key in tags(item))))
-            or (item.tag == 'node' and tags(item).get('type') == 'enforcement')
-            or (item.tag == 'relation' and tags(item).get('highway') == 'speed_camera'
-                and tags(item).get('type') != 'enforcement'
-                and not any(key.split(':')[0] == 'enforcement' for key in tags(item))) for item in objects.values())
-        unresolved = sum(row['status'] != 'SOURCE_EXPLICIT_ENFORCEMENT_ROLES' for row in rows) + unsupported_ways
+        unresolved = sum(row['status'] != 'SOURCE_EXPLICIT_ENFORCEMENT_ROLES' for row in rows)
         west, south, east, north = bounds
         inside = all(west <= point[0]/1e7 <= east and south <= point[1]/1e7 <= north for points in geometry.values() for point in points)
-        result.update(source_camera_records=len(rows) + unsupported_ways,
+        result.update(source_camera_records=len(rows),
             unresolved_source_camera_records=unresolved, ordinary_signal_count=len(signals),
             search_geometry_inside_requested_bounds=inside,
             source_camera_categories=sorted({row['category'] for row in rows if row['category'] is not None}))

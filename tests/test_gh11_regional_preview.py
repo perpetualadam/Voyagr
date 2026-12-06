@@ -281,3 +281,39 @@ def test_two_bounds_real_native_route_and_fresh_restore(observed, tmp_path):
     receipt.write_text(receipt.read_text() + ' ')
     with pytest.raises(Refused, match='export_evidence_invalid'):
         region.restore(result['plan_reference'])
+
+
+@pytest.mark.parametrize('kind', ['way', 'node', 'relation'])
+@pytest.mark.parametrize('outside', [False, True], ids=['inside-route-box', 'outside-route-box'])
+def test_unsupported_marker_refuses_factory_with_known_matched_cameras(tmp_path, kind, outside):
+    import hashlib
+    import json
+    jar = os.environ.get('GH11_PROTOTYPE_JAR')
+    if not jar:
+        pytest.skip('Pinned local GH11 runtime not supplied')
+    tree = ET.fromstring(camera_source())
+    tree.remove(tree.find('./node[@id="92"]'))
+    if kind == 'way':
+        # Footway 200 lies outside the inner box; road 11 lies inside it.
+        marker = tree.find('./way[@id="%s"]' % ('200' if outside else '11'))
+        ET.SubElement(marker, 'tag', k='enforcement', v='maxspeed')
+    else:
+        marker = ET.SubElement(tree, kind, id='999',
+            **(dict(lat='0.008' if outside else '0.002', lon='0.01') if kind == 'node' else {}))
+        ET.SubElement(marker, 'tag', k='type' if kind == 'node' else 'highway',
+                      v='enforcement' if kind == 'node' else 'speed_camera')
+    tree[:] = sorted(tree, key=lambda e: ({'node':0,'way':1,'relation':2}[e.tag], int(e.get('id'))))
+    raw = ET.tostring(tree)
+    manifest = prepare_observed_import(jar, tmp_path, raw, dict(cases=[
+        dict(id='seed', points=[[0,0],[0,.02]], observe_source=True, max_snap_distance_m=1)]))
+    native = LocalJavaBridge(manifest)
+    native.route('seed', force_refresh=True)
+    receipt = tmp_path / 'export.json'
+    receipt.write_text(json.dumps(dict(schema=1, status='RETAINED_REGION_EXPORT',
+        source_sha256=hashlib.sha256(raw).hexdigest(), parent_sha256='b'*64,
+        requested_bounds=BOUNDS, parent_revalidated=True, relevant_parent_reference_closure=True,
+        initial_selection='simple_one_pass_then_verified_full_reference_completion')))
+    with pytest.raises(Refused, match='camera_association_unresolved'):
+        RegionalSnapshotPreview(native, bounds=BOUNDS, route_bounds=[-.005,-.005,.025,.005],
+            export_receipt=receipt, export_receipt_sha256=hashlib.sha256(receipt.read_bytes()).hexdigest(),
+            observed_at_epoch=100, valid_until_epoch=200, isolated=True, clock=lambda:150)
